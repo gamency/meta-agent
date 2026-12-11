@@ -147,7 +147,7 @@ window.__ModuleLoader__.load({
                     d.reason ? h('div', { style: subStyle }, `${t('reason.label')}: ${d.reason}`) : null,
                     h('div', { style: { ...subStyle, fontSize: '11px' } }, d.decidedAt || '—'),
                   ])),
-                ])),
+                ]))),
         // 触发按钮:打开会话由 agent 发起 ask_user_question(SOP 三态,写盘走 agent 写工具)
         h('button', {
           style: { ...primaryBtn, marginTop: 4 },
