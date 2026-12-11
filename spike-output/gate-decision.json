@@ -1,0 +1,7 @@
+{
+  "verdict": "rejected",
+  "reestimateItems": [],
+  "rollbackTo": 4,
+  "reason": "上下文划分需重来",
+  "decidedAt": "2026-12-11T22:20:51"
+}
