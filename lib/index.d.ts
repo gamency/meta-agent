@@ -1,14 +1,15 @@
 /**
  * dsh-meta-agent-min — Host 半边。
  *
- * 暴露 metaAgentMin Remote 命名空间：createProject 在指定 cwd 下创建会话
- * 并投入 bootstrap 指令，由会话内 agent 执行目录骨架创建（state.md + scaffold-manifest）。
+ * 暴露 metaAgentMin Remote 命名空间：createProject 在 DSH Web 已有的
+ * workspace 下创建项目子目录，注册新 workspace，建会话并投入 bootstrap 指令。
  *
- * 契约（已核实安装版源码）：
- * - TypertRemoteService + super(ctx, 'metaAgentMin') 声明 wire 命名空间
- *   （dsh-api-workspace-files/src/index.ts:220-246 同款）
- * - @Remote 装饰公开方法，Gateway 自动发现并认领端点
- *   （dsh-api-gateway/src/index.ts:378-393 collectSrcClaims）
+ * 契约（照 archify 已验证模式，dsh-archify/index.js:735-770）：
+ * - workspaceRegistry.create(folder, title) → { workspaceId }（DSH Web 已有的 workspace 服务）
+ * - sessionController.create({ sessionId, workspaceId }) → 产品级入口（Web 发送消息同一条路）
+ * - sessionController.resolveAgent(sessionId) → { agent }（拿 agent handle）
+ * - createUserMessage + agent.followup → 投指令（补齐 role/id）
+ * - sessions.flush(agent.session) → 持久化
  * - client 侧经 ctx.connection.rpc.call('/api', 'metaAgentMin/createProject', { args }) 调用
  */
 import type { Context } from '@deepseek-ai/cordis';
@@ -19,16 +20,18 @@ export interface CreateProjectInput {
     deliveryType?: string;
     complexity?: string;
     config?: Record<string, boolean>;
+    /** DSH Web 当前会话的 workspace 根（绝对路径），项目建在其下 */
     workspaceRoot: string;
 }
 export interface CreateProjectResult {
     sessionId: string;
+    workspaceId: string;
     cwd: string;
 }
 export declare class MetaAgentMinApi extends TypertRemoteService {
     static inject: string[];
     constructor(ctx: Context);
-    /** 创建项目会话并投入 bootstrap 指令；返回会话身份与项目 cwd。 */
+    /** 创建项目 workspace + 会话并投入 bootstrap 指令；会话保持存活。 */
     createProject(input: CreateProjectInput): Promise<CreateProjectResult>;
 }
 export default MetaAgentMinApi;

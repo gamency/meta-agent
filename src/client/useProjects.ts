@@ -61,7 +61,10 @@ export function useProjects(remote: any, sessionId: string) {
         }
         setProjects(metas)
       } catch (e) {
-        if (!ac.signal.aborted) setError(e instanceof Error ? e.message : String(e))
+      if (!ac.signal.aborted) {
+        setError(e instanceof Error ? e.message : String(e))
+        if (typeof console !== 'undefined') console.error('[meta-agent-min] useProjects failed:', e)
+      }
       } finally {
         if (!ac.signal.aborted) setLoading(false)
       }

@@ -40,7 +40,7 @@ interface ClientCtx {
   sessions: ClientSessions
 }
 
-export const inject = ['slots', 'sessions', 'connection', 'remote']
+export const inject = ['slots', 'sessions', 'connection', 'remote', 'remote.workspaceFiles']
 
 export function apply(ctx: Context) {
   const c = ctx as unknown as ClientCtx
@@ -50,13 +50,18 @@ export function apply(ctx: Context) {
         {
           name: 'main',
           key: PANEL,
-          inject: () => ({
-            remote: c.remote,
-            sessions: c.sessions,
-            // connection 服务无 Context 类型增强（运行时由 provide 注入）
-            connection: (ctx as any).connection,
-            sessionId: currentSessionId(c),
-          }),
+          inject: () => {
+            const cur = currentSession(c)
+            return {
+              remote: c.remote,
+              sessions: c.sessions,
+              // connection 服务无 Context 类型增强（运行时由 provide 注入）
+              connection: (ctx as any).connection,
+              sessionId: cur.id,
+              // workspace 根 = 当前会话所属 workspace（DSH Web 已分配），不自创
+              workspaceRoot: cur.cwd || '',
+            }
+          },
         },
         (props: any) => <App {...props} />,
       ),
@@ -94,14 +99,15 @@ export function apply(ctx: Context) {
   }, 'dsh-meta-agent-min: registrations')
 }
 
-/** main 是 root scope 无会话绑定：取快照里的第一个活会话 id */
-function currentSessionId(c: ClientCtx): string {
+/** main 是 root scope 无会话绑定：取快照里的第一个活会话及其 workspace 根（cwd） */
+function currentSession(c: ClientCtx): { id: string; cwd: string } {
   try {
     const snap = c.sessions.list.getSnapshot()
     const rows = Array.isArray(snap) ? snap : (snap && snap.rows) || []
     const live = rows.find((r: any) => r && (r.phase ?? r.status) !== 'ended')
-    return (live ?? rows[0])?.id ?? ''
+    const row = live ?? rows[0]
+    return { id: row?.id ?? '', cwd: row?.cwd ?? '' }
   } catch {
-    return ''
+    return { id: '', cwd: '' }
   }
 }
