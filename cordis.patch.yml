@@ -1,4 +1,3 @@
 - insert:
-    - id: gate-spike
-      name: '@local/gate-spike'
-      config: {}
+    - id: meta-agent-min
+      name: dsh-meta-agent-min
