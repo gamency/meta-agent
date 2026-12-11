@@ -103,10 +103,21 @@ export function apply(ctx: Context) {
 function currentSession(c: ClientCtx): { id: string; cwd: string } {
   try {
     const snap = c.sessions.list.getSnapshot()
-    const rows = Array.isArray(snap) ? snap : (snap && snap.rows) || []
-    const live = rows.find((r: any) => r && (r.phase ?? r.status) !== 'ended')
-    const row = live ?? rows[0]
-    return { id: row?.id ?? '', cwd: row?.cwd ?? '' }
+    // SessionListState = { ids: SessionId[], byId: Record<SessionId, SessionSummary>, ... }
+    const ids: string[] = Array.isArray(snap) ? snap : (snap && snap.ids) || []
+    const byId = (snap && snap.byId) || {}
+    for (const id of ids) {
+      const row = byId[id]
+      if (row && (row.phase ?? row.status) !== 'ended') {
+        return { id, cwd: row.cwd ?? '' }
+      }
+    }
+    // 回退：取第一个有 cwd 的
+    for (const id of ids) {
+      const row = byId[id]
+      if (row && row.cwd) return { id, cwd: row.cwd }
+    }
+    return { id: ids[0] ?? '', cwd: '' }
   } catch {
     return { id: '', cwd: '' }
   }

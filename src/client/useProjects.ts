@@ -37,9 +37,9 @@ export function useProjects(remote: any, sessionId: string) {
     const ac = new AbortController()
     ;(async () => {
       try {
-        const listingRes = await remote.workspaceFiles.list(sessionId, '', ac.signal)
+        const listingRes = await remote.workspaceFiles.list(sessionId, '.', ac.signal)
         if (!listingRes || listingRes.ok !== true) {
-          throw new Error('workspace 根目录列举失败')
+          throw new Error(`workspace 根目录列举失败 (sessionId=${sessionId}, resp=${JSON.stringify(listingRes)?.slice(0, 200)})`)
         }
         const listing = listingRes.value as {
           entries: Array<{ name: string; type: string }>
