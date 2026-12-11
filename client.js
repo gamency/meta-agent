@@ -11,33 +11,36 @@ window.__ModuleLoader__.load({
     const { useState, useEffect } = React
 
     const NS = 'gate-spike'
-    const DECISION_PATH = '/mnt/ai-storage/dsh/state/superagent/design/gate-spike/spike-output/gate-decision.json'
+    // SOP 约定:门禁决策文件在项目 docs/gates/ 下(append-only,gateId 不可覆盖)
+    const GATES_GLOB = 'docs/gates/*.json'
 
     const zh = {
-      'panel.title': '门禁 Spike',
-      'panel.sub': '三态决策验证:通过/部分通过/驳回',
+      'panel.title': '门禁决策',
+      'panel.sub': '三态决策记录:通过/部分通过/驳回(只读)',
       'panel.loading': '读取决策…',
-      'panel.none': '暂无决策记录——点下方按钮发起门禁决策',
-      'panel.trigger': '触发门禁决策流',
-      'panel.triggerHint': '将打开会话,由 agent 发起 ask_user_question 三态决策,决策写盘后此处回显',
+      'panel.none': '暂无决策记录——去会话发起门禁决策(SOP 三态)',
+      'panel.trigger': '去会话发起决策',
+      'panel.triggerHint': '门禁决策在会话内发起(ask_user_question 三态),决策写 docs/gates/ 后此处回显',
       'verdict.passed': '通过',
       'verdict.passed_with_reestimate': '部分通过(需重估)',
       'verdict.rejected': '驳回',
       'reason.label': '理由',
       'rollback.label': '回退至',
+      'group.latest': '最近决策',
     }
     const en = {
-      'panel.title': 'Gate Spike',
-      'panel.sub': 'Three-state decision: pass / pass-with-reestimate / reject',
-      'panel.loading': 'Reading decision…',
-      'panel.none': 'No decision yet — trigger via the button below',
-      'panel.trigger': 'Trigger gate decision flow',
-      'panel.triggerHint': 'Opens a session; the agent fires ask_user_question, the decision is written to disk and echoed here',
+      'panel.title': 'Gate Decisions',
+      'panel.sub': 'Three-state records: pass / pass-with-reestimate / reject (read-only)',
+      'panel.loading': 'Reading decisions…',
+      'panel.none': 'No decisions yet — start one in a session (SOP three-state)',
+      'panel.trigger': 'Start decision in session',
+      'panel.triggerHint': 'Gate decisions fire inside sessions (ask_user_question); written to docs/gates/ and echoed here',
       'verdict.passed': 'Passed',
       'verdict.passed_with_reestimate': 'Passed with reestimate',
       'verdict.rejected': 'Rejected',
       'reason.label': 'Reason',
       'rollback.label': 'Rollback to',
+      'group.latest': 'Latest decisions',
     }
 
     function format(template, params) {
@@ -59,6 +62,13 @@ window.__ModuleLoader__.load({
         offset += res.value.lines
       }
     }
+    // 目录列举:docs/gates/ 下的门禁文件(workspaceFiles.list 已验证)
+    async function listGates(remote, sessionId, cwd, signal) {
+      const res = await remote.workspaceFiles.list(sessionId, `${cwd.replace(/\/+$/, '')}/docs/gates`, signal)
+      if (!res || res.ok !== true) return []
+      const entries = (res.value && (res.value.entries || res.value.files)) || []
+      return entries.map((e) => (typeof e === 'string' ? e : e.name || e.path)).filter((n) => n.endsWith('.json'))
+    }
 
     const T = (name) => `var(${name})`
     const pageStyle = { padding: '14px 16px', background: T('--dsw-alias-bg-base'), color: T('--dsw-alias-label-secondary'), fontSize: '13px', lineHeight: 1.6, display: 'flex', flexDirection: 'column', gap: '12px' }
@@ -76,19 +86,36 @@ window.__ModuleLoader__.load({
 
     function GateSpikePanel(props) {
       const t = props.t
-      const [decision, setDecision] = useState(null)
+      const [groups, setGroups] = useState(null) // { step: [decisions...] } 按步骤分组
       const [status, setStatus] = useState('loading')
       useEffect(() => {
         let alive = true
         const rows = props.listSessions()
         const row = rows.find((r) => r.id === props.sessionId) || rows[0]
         if (!row) { setStatus('none'); return () => {} }
+        const cwd = (row.cwd || row.workspaceRoot || '')
+        if (!cwd) { setStatus('none'); return () => {} }
         const ctrl = new AbortController()
-        readTextFile(props.remote, row.id, DECISION_PATH, ctrl.signal).then((res) => {
+        ;(async () => {
+          const files = await listGates(props.remote, row.id, cwd, ctrl.signal)
           if (!alive) return
-          if (!res.ok) { setStatus('none'); return }
-          try { setDecision(JSON.parse(res.text)); setStatus('ready') } catch (e) { setStatus('none') }
-        }).catch(() => { if (alive) setStatus('none') })
+          if (!files.length) { setStatus('empty'); return }
+          const parsed = []
+          await Promise.all(files.map(async (f) => {
+            const res = await readTextFile(props.remote, row.id, `${cwd.replace(/\/+$/, '')}/docs/gates/${f}`, ctrl.signal)
+            if (res.ok) { try { parsed.push(JSON.parse(res.text)) } catch (e) {} }
+          }))
+          if (!alive) return
+          // 按步骤分组,组内按时间倒序(最新在前)
+          const g = {}
+          parsed.forEach((d) => {
+            const key = d.stepName || d.step || '其他'
+            ;(g[key] = g[key] || []).push(d)
+          })
+          Object.values(g).forEach((arr) => arr.sort((a, b) => (b.decidedAt || '').localeCompare(a.decidedAt || '')))
+          setGroups(g)
+          setStatus('ready')
+        })().catch(() => { if (alive) setStatus('none') })
         return () => { alive = false; ctrl.abort() }
       }, [])
 
@@ -104,20 +131,24 @@ window.__ModuleLoader__.load({
         h('div', { style: subStyle }, t('panel.sub')),
         status === 'loading'
           ? h('div', { style: subStyle }, t('panel.loading'))
-          : decision && decision.verdict
-            ? h('div', { style: cardStyle }, [
-                h('div', { style: verdictStyle(decision.verdict) }, t('verdict.' + decision.verdict)),
-                decision.reestimateItems && decision.reestimateItems.length
-                  ? h('div', { style: subStyle }, `${t('reason.label')}: ${decision.reestimateItems.join(' · ')}`)
-                  : null,
-                decision.rollbackTo != null
-                  ? h('div', { style: subStyle }, `${t('rollback.label')} ${decision.rollbackTo}`)
-                  : null,
-                decision.reason ? h('div', { style: subStyle }, `${t('reason.label')}: ${decision.reason}`) : null,
-                h('div', { style: subStyle }, `decidedAt: ${decision.decidedAt || '—'}`),
-              ])
-            : h('div', { style: subStyle }, t('panel.none')),
-        // 触发按钮:打开会话由 agent 发起 ask_user_question(写盘走 agent 写工具)
+          : status === 'empty' || status === 'none'
+            ? h('div', { style: subStyle }, t('panel.none'))
+            : h('div', { style: { display: 'flex', flexDirection: 'column', gap: '10px' } },
+                Object.entries(groups).map(([stepName, arr]) => h('div', { key: stepName, style: cardStyle }, [
+                  h('div', { style: { ...subStyle, fontWeight: 600, color: T('--dsw-alias-label-secondary') } }, stepName),
+                  arr.slice(0, 3).map((d, i) => h('div', { key: d.gateId || i, style: { display: 'flex', flexDirection: 'column', gap: 2, padding: '4px 0', borderTop: i === 0 ? 'none' : `1px solid ${T('--dsw-alias-border-l')}` } }, [
+                    h('div', { style: verdictStyle(d.verdict) }, t('verdict.' + d.verdict)),
+                    d.reestimateItems && d.reestimateItems.length
+                      ? h('div', { style: subStyle }, `${t('reason.label')}: ${d.reestimateItems.join(' · ')}`)
+                      : null,
+                    d.rollbackTo != null
+                      ? h('div', { style: subStyle }, `${t('rollback.label')} ${d.rollbackTo}`)
+                      : null,
+                    d.reason ? h('div', { style: subStyle }, `${t('reason.label')}: ${d.reason}`) : null,
+                    h('div', { style: { ...subStyle, fontSize: '11px' } }, d.decidedAt || '—'),
+                  ])),
+                ])),
+        // 触发按钮:打开会话由 agent 发起 ask_user_question(SOP 三态,写盘走 agent 写工具)
         h('button', {
           style: { ...primaryBtn, marginTop: 4 },
           onClick: () => {
