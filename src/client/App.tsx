@@ -7,12 +7,14 @@ import { ProjectOverview } from './ProjectOverview'
 type View =
   | { kind: 'list' }
   | { kind: 'new' }
-  | { kind: 'overview'; project: string }
+  | { kind: 'overview'; project: string; path: string }
 
 export function App(props: {
   remote: any
   sessions: any
   connection: any
+  pickDirectory: () => Promise<string | null>
+  workspaces: any
 }) {
   const [view, setView] = useState<View>({ kind: 'list' })
   // workspace 根钉住（不随"当前会话"漂移——Generate 的项目会话 cwd 是项目目录本身）
@@ -23,9 +25,10 @@ export function App(props: {
       <NewProjectForm
         remote={props.remote}
         connection={props.connection}
+        pickDirectory={props.pickDirectory}
         workspaceRoot={pinned.root}
         onBack={() => setView({ kind: 'list' })}
-        onCreated={(project) => setView({ kind: 'overview', project })}
+        onCreated={(project) => setView({ kind: 'overview', project, path: `${pinned.root}/${project}` })}
       />
     )
   }
@@ -34,9 +37,8 @@ export function App(props: {
     return (
       <ProjectOverview
         remote={props.remote}
-        sessionId={pinned.sessionId}
-        workspaceRoot={pinned.root}
-        project={view.project}
+        sessions={props.sessions}
+        projectPath={view.path}
         onBack={() => setView({ kind: 'list' })}
       />
     )
@@ -46,8 +48,11 @@ export function App(props: {
     <ProjectList
       remote={props.remote}
       sessionId={pinned.sessionId}
+      root={pinned.root}
+      workspaces={props.workspaces}
+      sessions={props.sessions}
       onNew={() => setView({ kind: 'new' })}
-      onOpen={(project) => setView({ kind: 'overview', project })}
+      onOpen={(project, path) => setView({ kind: 'overview', project, path })}
     />
   )
 }

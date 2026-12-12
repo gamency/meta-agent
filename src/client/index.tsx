@@ -54,11 +54,25 @@ export function apply(ctx: Context) {
           inject: () => ({
             remote: c.remote,
             sessions: c.sessions,
+            // workspaces 服务（sidebar workspace 注册项；自定义目录项目来源）
+            workspaces: (ctx as any).get?.('workspaces'),
             // connection 服务无 Context 类型增强（运行时由 provide 注入）
             connection: (ctx as any).connection,
+            // 目录选择器（archify 模式：uiWorkspace 服务，桌面壳优先）
+            pickDirectory: () => {
+              try {
+                const desktop = (globalThis as any).__DSH_DIRECTORY_PICKER__
+                if (typeof desktop?.pick === 'function') return desktop.pick()
+                const ui = (ctx as any).get?.('uiWorkspace')
+                if (typeof ui?.pickDirectory === 'function') return ui.pickDirectory()
+              } catch {
+                // 选择器不可用
+              }
+              return Promise.resolve(null)
+            },
             // 注意：sessionId / workspaceRoot 不在此烘焙——注入 thunk 只在
             // 面板注册时执行一次，页面加载时会话快照可能未到，会固化成空值。
-            // 由 App/NewProjectForm 经 useCurrentSession 响应式解析。
+            // 由 App 经 usePinnedRoot 响应式解析。
           }),
         },
         (props: any) => <App {...props} />,

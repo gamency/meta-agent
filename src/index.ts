@@ -1,18 +1,21 @@
 /**
  * dsh-meta-agent-min — Host 半边。
  *
- * 暴露 metaAgentMin Remote 命名空间：createProject 在 DSH Web 已有的
- * workspace 下创建项目子目录，注册新 workspace，建会话并投入 bootstrap 指令。
+ * 暴露 metaAgentMin Remote 命名空间：createProject 在用户选择的目录
+ * （缺省 = workspace 根）下创建项目，注册 DSH Web 左侧栏 workspace，
+ * 建会话并投入 bootstrap 指令。
  *
  * 契约（照 archify 已验证模式，dsh-archify/index.js:735-770）：
- * - workspaceRegistry.create(folder, title) → { workspaceId }（DSH Web 已有的 workspace 服务）
+ * - workspaceRegistry.create(folder, title) → { workspaceId }（DSH Web sidebar workspaces）
  * - sessionController.create({ sessionId, workspaceId }) → 产品级入口（Web 发送消息同一条路）
  * - sessionController.resolveAgent(sessionId) → { agent }（拿 agent handle）
  * - createUserMessage + agent.followup → 投指令（补齐 role/id）
  * - sessions.flush(agent.session) → 持久化
- * - client 侧经 ctx.connection.rpc.call('/api', 'metaAgentMin/createProject', { args }) 调用
+ * - client 侧经 ctx.connection.rpc.call('/api', 'metaAgentMin/createProject', { args: { input } }) 调用
  */
 import type { Context } from '@deepseek-ai/cordis'
+// @ts-expect-error node:fs 在宿主运行时可用（cordis loader），仅编译期类型缺失
+import { mkdirSync } from 'node:fs'
 import type {} from '@deepseek-ai/dsh-api-session-controller'
 import type {} from '@deepseek-ai/dsh-agent'
 import type { SessionId } from '@deepseek-ai/dsh-session'
@@ -25,8 +28,10 @@ export interface CreateProjectInput {
   deliveryType?: string
   complexity?: string
   config?: Record<string, boolean>
-  /** DSH Web 当前会话的 workspace 根（绝对路径），项目建在其下 */
-  workspaceRoot: string
+  /** 项目存储的父目录（用户在表单选择；缺省 = workspace 根） */
+  parentDir?: string
+  /** workspace 根（parentDir 未传时回退；client 钉住的根） */
+  workspaceRoot?: string
 }
 
 export interface CreateProjectResult {
@@ -51,11 +56,21 @@ export class MetaAgentMinApi extends TypertRemoteService {
     if (/[/\\]/.test(input.projectName)) {
       throw new Error('project name must not contain slashes')
     }
-
-    const projectCwd = `${input.workspaceRoot.replace(/\/+$/, '')}/${input.projectName}`
+    // 父目录：用户选择优先，回退 workspace 根
+    const parentDir = (input.parentDir || input.workspaceRoot || '').replace(/\/+$/, '')
+    if (!parentDir) throw new Error('parentDir required（请选择项目存储目录）')
+    const projectCwd = `${parentDir}/${input.projectName}`
     const sessionId = `session-${Date.now()}-${input.projectName}`
 
-    // 1. workspaceRegistry.create：在 DSH Web workspace 根下建项目子目录并注册 workspace
+    // 1. 建项目目录（workspaceRegistry.create 也会建，显式 mkdir 保证存在）
+    try {
+      await mkdirSync(projectCwd, { recursive: true })
+    } catch {
+      // 目录已存在或不可建 → 继续
+    }
+
+    // 2. workspaceRegistry.create：在 DSH Web 左侧栏 workspaces 注册项目 workspace
+    //    （照 archify placeOf：注册成功用 workspaceId，失败回退 cwd 模式）
     const reg = this.ctx.get('workspaceRegistry') as any
     let workspaceId: string | undefined
     if (reg?.create) {
@@ -63,17 +78,17 @@ export class MetaAgentMinApi extends TypertRemoteService {
         const ws = await reg.create(projectCwd, input.projectName)
         workspaceId = ws?.id ?? ws?.workspaceId
       } catch {
-        // workspace 注册失败 → 回退 cwd 模式（sessionController.create 接受 cwd）
+        // workspace 注册失败 → 回退 cwd
       }
     }
 
-    // 2. sessionController.create：产品级入口（Web 发送消息同一条路）
+    // 3. sessionController.create：会话挂到该 workspace 下（产品级入口）
     const controller = this.ctx.get('sessionController') as any
     if (!controller?.create) throw new Error('sessionController 不可用')
     const place = workspaceId ? { workspaceId } : { cwd: projectCwd }
     await controller.create({ sessionId: sessionId as SessionId, ...place })
 
-    // 3. resolveAgent：拿 agent handle
+    // 4. resolveAgent：拿 agent handle
     let agent: any
     try {
       const found = await controller.resolveAgent(sessionId as SessionId)
@@ -86,7 +101,7 @@ export class MetaAgentMinApi extends TypertRemoteService {
     }
     if (!agent) throw new Error('无法获取 agent handle')
 
-    // 4. createUserMessage + followup：投 bootstrap 指令
+    // 5. createUserMessage + followup：投 bootstrap 指令
     const cfg = input.config ?? {}
     const bootstrapPrompt = [
       `在 ${projectCwd} 新建项目「${input.projectName}」并执行 Bootstrap（步骤 0）。`,
@@ -102,7 +117,7 @@ export class MetaAgentMinApi extends TypertRemoteService {
       }),
     )
 
-    // 5. sessions.flush：持久化
+    // 6. sessions.flush：持久化
     try {
       const sessions = this.ctx.get('sessions') as any
       await sessions?.flush?.(agent.session)

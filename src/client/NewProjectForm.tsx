@@ -24,6 +24,7 @@ const withTimeout = <T,>(p: Promise<T>, ms: number): Promise<T> =>
 export function NewProjectForm(props: {
   remote: any
   connection: any
+  pickDirectory: () => Promise<string | null>
   workspaceRoot: string
   onBack: () => void
   onCreated: (name: string) => void
@@ -31,12 +32,22 @@ export function NewProjectForm(props: {
   // workspace 根由 App 钉住传入（Generate 的项目会话 cwd 会漂移，不能跟当前会话）
   const workspaceRoot = props.workspaceRoot
   const [name, setName] = useState('')
+  const [parentDir, setParentDir] = useState(workspaceRoot)
   const [description, setDescription] = useState('')
   const [delivery, setDelivery] = useState('web')
   const [complexity, setComplexity] = useState('std')
   const [cfg, setCfg] = useState({ memory: true, skills: true, redlines: true, pipeline: true })
   const [creating, setCreating] = useState(false)
   const [error, setError] = useState<string | null>(null)
+
+  const pickDir = async () => {
+    try {
+      const picked = await props.pickDirectory()
+      if (picked) setParentDir(String(picked).replace(/[\\/]+$/, ''))
+    } catch {
+      setError('目录选择不可用')
+    }
+  }
 
   const submit = async () => {
     if (!name.trim()) {
@@ -54,16 +65,19 @@ export function NewProjectForm(props: {
     setCreating(true)
     setError(null)
     const projectName = name.trim()
+    // 父目录：用户选择优先（未选 = workspace 根）
+    const finalParent = parentDir || workspaceRoot
     const args = {
       projectName,
       description,
       deliveryType: delivery,
       complexity,
       config: cfg,
-      workspaceRoot: workspaceRoot,
+      parentDir: finalParent,
+      workspaceRoot,
     }
     const bootstrapPrompt = [
-      `在 ${workspaceRoot} 新建项目「${projectName}」并执行 Bootstrap（步骤 0）。`,
+      `在 ${finalParent} 新建项目「${projectName}」并执行 Bootstrap（步骤 0）。`,
       `一句话描述（步骤 1 种子）：${description || '（未提供）'}`,
       `交付类型：${delivery}；复杂度档位：${complexity}`,
       `方法论配置（用户已确认）：记忆机制=${cfg.memory ? '✓' : '✗'} 技能集=${cfg.skills ? '✓' : '✗'} 宪法=${cfg.redlines ? '✓' : '✗'} PIPELINE=${cfg.pipeline ? '✓' : '✗'}`,
@@ -109,7 +123,7 @@ export function NewProjectForm(props: {
     // （gate-spike 已验证：返回 { sessionId }）
     const remoteCreate = props.remote?.session?.create
     if (typeof remoteCreate !== 'function') throw new Error('remote.session.create 不可用')
-    const res = await withTimeout(remoteCreate({ cwd: workspaceRoot }), 15000)
+    const res = await withTimeout(remoteCreate({ cwd: parentDir || workspaceRoot }), 15000)
     // RemoteResult 信封：{ ok: true, value: { sessionId } } | { ok: false, error }
     const resAny = res as any
     const value = resAny && resAny.ok === true ? resAny.value : resAny
@@ -141,8 +155,28 @@ export function NewProjectForm(props: {
           />
         </label>
         <div style={{ ...subStyle, marginTop: 6 }}>
-          将创建为 {workspaceRoot}/{name || '<项目名>'}/
+          将创建为 {parentDir || workspaceRoot}/{name || '<项目名>'}/
         </div>
+      </div>
+
+      <div style={{ ...cardStyle, display: 'flex', flexDirection: 'column', gap: 8 }}>
+        <div style={subStyle}>项目存储目录</div>
+        <div style={{ display: 'flex', gap: 8, alignItems: 'center' }}>
+          <input
+            style={{ flex: 1, background: T('--dsw-alias-bg-base'), border: `1px solid ${T('--dsw-alias-border-l')}`, borderRadius: '6px', color: T('--dsw-alias-label-primary'), padding: '6px 8px', fontSize: '12px' }}
+            value={parentDir || workspaceRoot}
+            readOnly
+          />
+          <button style={{ ...primaryBtn, opacity: 0.8 }} onClick={pickDir}>选择目录…</button>
+          <button
+            style={{ ...primaryBtn, opacity: 0.6 }}
+            onClick={() => setParentDir(workspaceRoot)}
+            disabled={!parentDir || parentDir === workspaceRoot}
+          >
+            默认
+          </button>
+        </div>
+        <div style={subStyle}>留默认 = 当前 workspace 根；可选择任意目录作为项目存储空间</div>
       </div>
 
       <div style={cardStyle}>

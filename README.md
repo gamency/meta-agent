@@ -35,6 +35,15 @@ npm install && npm run build   # 生成 lib/index.js、lib/client.js
 dsh plugin --profile web add /path/to/dsh-meta-agent-min
 ```
 
+## 功能
+
+1. **侧栏入口 → 项目列表 → 新建表单 → Generate → 项目概览** 三态面板
+2. **项目存储目录可选**：表单「项目存储目录」——默认 workspace 根，可「选择目录…」（archify 模式 `uiWorkspace.pickDirectory`，桌面壳优先）指定任意目录
+3. **Generate 注册 DSH Web sidebar workspace**：`workspaceRegistry.create(<项目目录>, <项目名>)`——左侧栏 workspaces 出现以项目名命名的 workspace，会话创建在该 workspace 下（`sessionController.create({workspaceId})`，产品级入口；注册失败自动回退 cwd 模式）
+4. **项目列表双来源**：workspace 根扫描 + sidebar workspaces 注册项（自定义目录的项目从注册项读，与根扫描去重）
+5. **概览按项目路径解析**：读取 scope 自动找 cwd 覆盖项目路径的会话（根下项目用根会话、自定义目录项目用其自身会话）
+6. **workspace 根钉住**：面板根 = 活会话中段数最少的 cwd（原始根会话），不随 Generate 项目会话漂移
+
 ## 验证步骤
 
 1. 侧栏出现「Meta-Agent」行 → 点进看到项目列表（会话 workspace 根下各子目录的 state.md）。

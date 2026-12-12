@@ -1,3 +1,4 @@
+import { useEffect, useState } from 'react'
 import { useProjectDetail, parseStateMdTable } from './useProjectDetail'
 
 const T = (n: string) => `var(${n})`
@@ -37,15 +38,24 @@ const monoStyle = {
 
 export function ProjectOverview(props: {
   remote: any
-  sessionId: string
-  workspaceRoot: string
-  project: string
+  sessions: any
+  /** 项目绝对路径（自定义目录的项目也正确） */
+  projectPath: string
   onBack: () => void
 }) {
-  const base = `${props.workspaceRoot}/${props.project}`.replace(/\/+$/, '')
+  const base = props.projectPath.replace(/\/+$/, '')
+  // 读取 scope：cwd 恰好覆盖项目路径的会话（根会话只覆盖根下项目；
+  // 自定义目录的项目要用它自己的会话）
+  const [sid, setSid] = useState(() => resolveProjectSession(props.sessions, base))
+  useEffect(() => {
+    const snap = props.sessions?.list
+    if (!snap || typeof snap.subscribe !== 'function') return
+    setSid(resolveProjectSession(props.sessions, base))
+    return snap.subscribe(() => setSid(resolveProjectSession(props.sessions, base)))
+  }, [props.sessions, base])
   const { stateText, manifestText, loading, error } = useProjectDetail(
     props.remote,
-    props.sessionId,
+    sid,
     base,
   )
 
@@ -70,7 +80,7 @@ export function ProjectOverview(props: {
         >
           ← 项目列表
         </button>
-        <div style={headingStyle}>{props.project}</div>
+        <div style={headingStyle}>{base.split('/').filter(Boolean).pop() || base}</div>
       </div>
 
       <div style={{ ...cardStyle, borderLeft: `3px solid ${T('--dsw-alias-brand-primary')}` }}>
@@ -78,7 +88,7 @@ export function ProjectOverview(props: {
           当前步骤：{current ? current[0] : '—'} · {current?.[1] ?? '—'}
         </div>
         <div style={{ ...subStyle, marginTop: 4 }}>
-          {props.project} · {manifestLines.length} 个文件
+          {base.split('/').filter(Boolean).pop()} · {manifestLines.length} 个文件
         </div>
       </div>
 
@@ -112,3 +122,20 @@ export function ProjectOverview(props: {
     </div>
   )
 }
+
+/** 找 cwd 恰好等于项目路径的活会话（workspaceFiles scope 用） */
+function resolveProjectSession(sessions: any, projectPath: string): string {
+  try {
+    const snap = sessions?.list?.getSnapshot()
+    const ids: string[] = Array.isArray(snap) ? snap : (snap && snap.ids) || []
+    const byId = (snap && snap.byId) || {}
+    for (const id of ids) {
+      const row = byId[id]
+      if (row && (row.cwd ?? '') === projectPath && (row.phase ?? row.status) !== 'ended') return id
+    }
+  } catch {
+    // 快照暂不可读
+  }
+  return ''
+}
+

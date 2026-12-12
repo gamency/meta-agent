@@ -34,10 +34,19 @@ const primaryBtn = {
 export function ProjectList(props: {
   remote: any
   sessionId: string
+  root: string
+  workspaces: any
+  sessions: any
   onNew: () => void
-  onOpen: (name: string) => void
+  onOpen: (name: string, path: string) => void
 }) {
-  const { projects, loading, error } = useProjects(props.remote, props.sessionId)
+  const { projects, loading, error } = useProjects(
+    props.remote,
+    props.sessionId,
+    props.root,
+    props.workspaces,
+    props.sessions,
+  )
 
   return (
     <div style={pageStyle}>
@@ -62,9 +71,9 @@ export function ProjectList(props: {
 
       {projects.map((p) => (
         <div
-          key={p.name}
+          key={p.path}
           style={{ ...cardStyle, cursor: 'pointer' }}
-          onClick={() => props.onOpen(p.name)}
+          onClick={() => props.onOpen(p.name, p.path)}
         >
           <div style={{ color: T('--dsw-alias-label-primary'), fontWeight: 600, fontSize: '14px' }}>
             {p.name}
