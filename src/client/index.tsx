@@ -7,8 +7,9 @@ import { App } from './App'
  * 契约（已核实安装版源码）：
  * - main 与 sidebar.panellist 用同一 id/key 配对（keyed slot 'main' + list slot 'sidebar.panellist'）
  * - 侧栏组件收 { size, active }；主面板不传 sessionId（root scope，全局）
- * - 会话 id 经注册选项 inject: () => ({...}) 注入（DIFF 机制，同 meta-agent-shell）
- * - ctx.sessions.list 是 ObservableSnapshot（getSnapshot()），非 list() 方法
+ * - 会话 id / workspace 根由组件经 useCurrentSession 响应式解析（订阅快照），
+ *   不烘焙进 inject thunk（thunk 只在面板注册时执行一次）
+ * - ctx.sessions.list 是 ObservableSnapshot（getSnapshot()/subscribe()），非 list() 方法
  * - 编译产物须为 window.__ModuleLoader__.load 工厂包装（build.mjs 合并生成）
  */
 
@@ -50,18 +51,15 @@ export function apply(ctx: Context) {
         {
           name: 'main',
           key: PANEL,
-          inject: () => {
-            const cur = currentSession(c)
-            return {
-              remote: c.remote,
-              sessions: c.sessions,
-              // connection 服务无 Context 类型增强（运行时由 provide 注入）
-              connection: (ctx as any).connection,
-              sessionId: cur.id,
-              // workspace 根 = 当前会话所属 workspace（DSH Web 已分配），不自创
-              workspaceRoot: cur.cwd || '',
-            }
-          },
+          inject: () => ({
+            remote: c.remote,
+            sessions: c.sessions,
+            // connection 服务无 Context 类型增强（运行时由 provide 注入）
+            connection: (ctx as any).connection,
+            // 注意：sessionId / workspaceRoot 不在此烘焙——注入 thunk 只在
+            // 面板注册时执行一次，页面加载时会话快照可能未到，会固化成空值。
+            // 由 App/NewProjectForm 经 useCurrentSession 响应式解析。
+          }),
         },
         (props: any) => <App {...props} />,
       ),
@@ -99,26 +97,3 @@ export function apply(ctx: Context) {
   }, 'dsh-meta-agent-min: registrations')
 }
 
-/** main 是 root scope 无会话绑定：取快照里的第一个活会话及其 workspace 根（cwd） */
-function currentSession(c: ClientCtx): { id: string; cwd: string } {
-  try {
-    const snap = c.sessions.list.getSnapshot()
-    // SessionListState = { ids: SessionId[], byId: Record<SessionId, SessionSummary>, ... }
-    const ids: string[] = Array.isArray(snap) ? snap : (snap && snap.ids) || []
-    const byId = (snap && snap.byId) || {}
-    for (const id of ids) {
-      const row = byId[id]
-      if (row && (row.phase ?? row.status) !== 'ended') {
-        return { id, cwd: row.cwd ?? '' }
-      }
-    }
-    // 回退：取第一个有 cwd 的
-    for (const id of ids) {
-      const row = byId[id]
-      if (row && row.cwd) return { id, cwd: row.cwd }
-    }
-    return { id: ids[0] ?? '', cwd: '' }
-  } catch {
-    return { id: '', cwd: '' }
-  }
-}

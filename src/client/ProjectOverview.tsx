@@ -38,13 +38,15 @@ const monoStyle = {
 export function ProjectOverview(props: {
   remote: any
   sessionId: string
+  workspaceRoot: string
   project: string
   onBack: () => void
 }) {
+  const base = `${props.workspaceRoot}/${props.project}`.replace(/\/+$/, '')
   const { stateText, manifestText, loading, error } = useProjectDetail(
     props.remote,
     props.sessionId,
-    props.project,
+    base,
   )
 
   if (loading) return <div style={pageStyle}>读取中…</div>

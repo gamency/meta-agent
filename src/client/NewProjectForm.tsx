@@ -22,12 +22,14 @@ const withTimeout = <T,>(p: Promise<T>, ms: number): Promise<T> =>
   Promise.race([p, new Promise<T>((_, rej) => setTimeout(() => rej(new Error('timeout')), ms))])
 
 export function NewProjectForm(props: {
-  sessions: any
+  remote: any
   connection: any
   workspaceRoot: string
   onBack: () => void
   onCreated: (name: string) => void
 }) {
+  // workspace 根由 App 钉住传入（Generate 的项目会话 cwd 会漂移，不能跟当前会话）
+  const workspaceRoot = props.workspaceRoot
   const [name, setName] = useState('')
   const [description, setDescription] = useState('')
   const [delivery, setDelivery] = useState('web')
@@ -45,6 +47,10 @@ export function NewProjectForm(props: {
       setError('项目名称不能包含斜杠')
       return
     }
+    if (!workspaceRoot) {
+      setError('当前会话没有 workspace 根（cwd 为空），无法创建项目。请先打开一个带 workspace 的会话。')
+      return
+    }
     setCreating(true)
     setError(null)
     const projectName = name.trim()
@@ -54,10 +60,10 @@ export function NewProjectForm(props: {
       deliveryType: delivery,
       complexity,
       config: cfg,
-      workspaceRoot: props.workspaceRoot,
+      workspaceRoot: workspaceRoot,
     }
     const bootstrapPrompt = [
-      `在 ${props.workspaceRoot} 新建项目「${projectName}」并执行 Bootstrap（步骤 0）。`,
+      `在 ${workspaceRoot} 新建项目「${projectName}」并执行 Bootstrap（步骤 0）。`,
       `一句话描述（步骤 1 种子）：${description || '（未提供）'}`,
       `交付类型：${delivery}；复杂度档位：${complexity}`,
       `方法论配置（用户已确认）：记忆机制=${cfg.memory ? '✓' : '✗'} 技能集=${cfg.skills ? '✓' : '✗'} 宪法=${cfg.redlines ? '✓' : '✗'} PIPELINE=${cfg.pipeline ? '✓' : '✗'}`,
@@ -69,7 +75,7 @@ export function NewProjectForm(props: {
       if (props.connection && typeof props.connection.rpc?.call === 'function') {
         try {
           const res = await withTimeout(
-            props.connection.rpc.call('/api', 'metaAgentMin/createProject', { args }),
+            props.connection.rpc.call('/api', 'metaAgentMin/createProject', { args: { input: args } }),
             60000,
           )
           // RemoteResult 信封：{ ok: true, value } | { ok: false, error }
@@ -80,8 +86,9 @@ export function NewProjectForm(props: {
           } else {
             throw new Error((resAny && resAny.error?.message) || 'host RPC 返回异常')
           }
-        } catch {
+        } catch (err) {
           // host RPC 不可用（插件未加载/端点未认领）→ 回退 client 直连
+          if (typeof console !== 'undefined') console.error('[meta-agent-min] host RPC failed:', err)
           sid = await createViaSessions(projectName, bootstrapPrompt)
         }
       } else {
@@ -96,16 +103,22 @@ export function NewProjectForm(props: {
     }
   }
 
-  /** 回退路径：client 侧 sessions.create({cwd}) + prompt（meta-agent-shell 已验证） */
+  /** 回退路径：client 侧 remote.session.create + prompt（已验证 API） */
   async function createViaSessions(projectName: string, prompt: string): Promise<string> {
-    const sessApi = props.sessions
-    if (!sessApi || typeof sessApi.create !== 'function') throw new Error('会话 API 不可用')
-    const res = await withTimeout(sessApi.create({ cwd: props.workspaceRoot }), 15000)
+    // remote.session.create 是 sessionController.create 的 wire 面
+    // （gate-spike 已验证：返回 { sessionId }）
+    const remoteCreate = props.remote?.session?.create
+    if (typeof remoteCreate !== 'function') throw new Error('remote.session.create 不可用')
+    const res = await withTimeout(remoteCreate({ cwd: workspaceRoot }), 15000)
+    // RemoteResult 信封：{ ok: true, value: { sessionId } } | { ok: false, error }
     const resAny = res as any
-    const sid = (resAny && (resAny.sessionId ?? resAny.id)) || ''
+    const value = resAny && resAny.ok === true ? resAny.value : resAny
+    const sid = (value && (value.sessionId ?? value.id)) || ''
     if (!sid) throw new Error('会话创建失败：未返回会话 id')
-    if (typeof sessApi.prompt === 'function') {
-      await withTimeout(sessApi.prompt(sid, prompt), 15000)
+    // prompt 投指令（sessionController.prompt wire 面）
+    const remotePrompt = props.remote?.session?.prompt
+    if (typeof remotePrompt === 'function') {
+      await withTimeout(remotePrompt(sid, prompt), 15000).catch(() => {})
     }
     return sid
   }
@@ -128,7 +141,7 @@ export function NewProjectForm(props: {
           />
         </label>
         <div style={{ ...subStyle, marginTop: 6 }}>
-          将创建为 {props.workspaceRoot}/{name || '<项目名>'}/
+          将创建为 {workspaceRoot}/{name || '<项目名>'}/
         </div>
       </div>
 

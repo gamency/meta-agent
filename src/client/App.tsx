@@ -1,4 +1,5 @@
 import { useState } from 'react'
+import { usePinnedRoot } from './usePinnedRoot'
 import { ProjectList } from './ProjectList'
 import { NewProjectForm } from './NewProjectForm'
 import { ProjectOverview } from './ProjectOverview'
@@ -12,17 +13,17 @@ export function App(props: {
   remote: any
   sessions: any
   connection: any
-  workspaceRoot: string
-  sessionId: string
 }) {
   const [view, setView] = useState<View>({ kind: 'list' })
+  // workspace 根钉住（不随"当前会话"漂移——Generate 的项目会话 cwd 是项目目录本身）
+  const pinned = usePinnedRoot(props.sessions)
 
   if (view.kind === 'new') {
     return (
       <NewProjectForm
-        sessions={props.sessions}
+        remote={props.remote}
         connection={props.connection}
-        workspaceRoot={props.workspaceRoot}
+        workspaceRoot={pinned.root}
         onBack={() => setView({ kind: 'list' })}
         onCreated={(project) => setView({ kind: 'overview', project })}
       />
@@ -33,7 +34,8 @@ export function App(props: {
     return (
       <ProjectOverview
         remote={props.remote}
-        sessionId={props.sessionId}
+        sessionId={pinned.sessionId}
+        workspaceRoot={pinned.root}
         project={view.project}
         onBack={() => setView({ kind: 'list' })}
       />
@@ -43,7 +45,7 @@ export function App(props: {
   return (
     <ProjectList
       remote={props.remote}
-      sessionId={props.sessionId}
+      sessionId={pinned.sessionId}
       onNew={() => setView({ kind: 'new' })}
       onOpen={(project) => setView({ kind: 'overview', project })}
     />
