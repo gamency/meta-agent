@@ -1,1 +1,7 @@
-{ "meta": { "title": "Gate Spike", "description": "Three-state gate decision verification" } }
+{
+  "meta": {
+    "title": "Workspace overview",
+    "description": "Renders a workspace's stage progress, recent decisions, and run history from L3 files (state.md, DECISIONS.md, memory/runs.md), read-only.",
+    "detail": "docs/DETAIL.md"
+  }
+}

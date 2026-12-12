@@ -1,3 +1,4 @@
 - insert:
-    - id: meta-agent-min
-      name: dsh-meta-agent-min
+    - id: meta-agent-shell
+      name: '@local/meta-agent-shell'
+      config: {}
