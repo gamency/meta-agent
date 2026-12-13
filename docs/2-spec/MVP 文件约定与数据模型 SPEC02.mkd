@@ -1,0 +1,202 @@
+# MVP 文件约定与数据模型（v0.8 稳定版）
+
+> 上游依据：PRD v0.11 §8；ONBOARDING 记忆层约定。以文件约定实现资产库，插件直接读这些文件。
+> 原则：append-only、版本化、orchestrator 只读 L0+断点、重活派 subagent。
+> **v0.8 变更**：§四 审计事件枚举补 `intake.mapped` / `intake.adjudicated`；§十 补审计包索引与 decisions 的关系说明；§十三 写入方措辞修正（"外壳侧"而非"外壳自身配置"）。
+
+---
+
+## 一、项目目录结构（scaffold 产物）
+
+```
+<项目>/
+  AGENTS.md                  # 宪法(自动加载,≤6KB;含定制段)
+  docs/
+    00-INDEX.md              # L0:每篇文档一行
+    decisions/               # 决策线(append-only,来源 recovered/new)
+    PIPELINE.md              # 编排手册(角色表+冷启动+卡点矩阵)
+    traceability.md          # 追溯矩阵(Req↔Model↔Task↔Test)
+    state.md                 # 断点+阶段状态(外壳进度数据源)★
+    scaffold-manifest.md     # 步骤 0a 骨架清单(路径|用途)★
+    bootstrap-config.json    # 步骤 0 配置(方法论四组件/交付类型/复杂度初值/接手标记/项目文档位置)★
+    index-cards/             # L1:每篇文档一张 25-40 行摘要卡
+    memory/
+      runs.md                # 过程线:每阶段 run 一条
+    audit/
+      events.jsonl           # 审计事件流(外壳 Token 数据源)★
+    reviews/                 # 评审单(每阶段每轮一份)
+      <stage>-review-<round>.md
+    prd/                     # 阶段 1 产出(PRD 版本化)
+    events/                  # 阶段 3 产出
+      canvas.md              # 事件风暴活文档
+    strategic/               # 阶段 4 产出(统一语言/上下文地图/R 编号表)
+    tactical/                # 阶段 5 产出(每上下文一份,含六件套)
+    architecture/            # 阶段 7 产出(V1-V7 分册)
+    ui/                      # 阶段 2 产出(页面清单/流程图/能力关联)
+    backlog/                 # 阶段 8 产出
+      epics/  stories/
+      tasks/<task-id>/        # 每 Task 四件套
+        task.yaml  manifest.yaml  negative_prompts.md  report.md
+    gates/                   # 阶段 11 产出(门禁证据+裁决)
+    intake/                  # 0T 接手产物(intake-report/gap-report/supplement-plan;Fresh 项目不建)
+    baseline/                # 阶段 13 产出(交付基线归档)
+  src/                      # 代码(阶段 10 产物)
+  tests/                    # 测试(阶段 10 产物)
+```
+★ 外壳直接读取的文件，位置**冻结**，任何技能/流程不得迁址。
+`docs/intake/` 仅 Takeover 入口启用（见目录树）；Fresh 项目不建此目录。
+**全局登记表**：`workspaces.jsonl` 不在项目目录内（跨项目的项目枚举数据源），语义见 §十三。
+
+## 二、L0/L1/L2 金字塔
+
+- **L0** `00-INDEX.md`：表格 `| ID | 名称 | 涵盖内容 | 路径 | 版本 |`——orchestrator 常驻可查；
+- **L1** `index-cards/<doc-id>.md`：25-40 行，subagent 生成，含"关键章节定位"（供 L2 切片选 offset）；
+- **L2** 原文：只按 `路径#L起-L止` 切片读，**任何对话禁整读**。
+
+## 三、决策日志（`docs/decisions/`，append-only）
+
+**载体：`docs/decisions/` 目录**（不用单文件 `DECISIONS.md`）。
+
+每个决策一条记录，字段：
+
+```
+| 日期 | 决策ID | 决策 | 依据 | 来源 | 影响文档 | 决策人 |
+```
+
+- 来源字段：**recovered**（接手既有）/ **new**（Agent 新产生）——接手模式审计核心；
+- 决策 ID 规则：`D-<序号>`；人裁决的记录决策人（Agent 决策可留空或标 orchestrator）；
+- append-only：新决策只增不改，旧记录不可覆盖；目录内可按日期/阶段分子文件，具体命名见技术设计；
+- orchestrator 负责 append，子 Agent 只报告。
+
+## 四、审计事件（AuditEvent，append-only）
+
+每事件一行 JSON，落 `docs/audit/events.jsonl`：
+
+```json
+{"ts":"2026-12-06T15:00+08:00","event":"gate.passed","actor":"<agent>",
+ "stage":"QualityGate","task":"T-104","input_ref":"docs/gates/T-104-evidence.md",
+ "output_ref":null,"decision":"通过","evidence":["单测 12/12","图纸比对 100%"]}
+```
+
+> 事件类型枚举：`stage.entered|stage.exited|gate.passed|gate.rejected|decision.recorded|task.dispatched|task.returned|artifact.versioned|slice.validated|baseline.locked|deviation.routed|intake.mapped|intake.adjudicated`。
+>
+> - `intake.mapped`：0T 阶段映射表产出时记录（actor=执行 Intake 的 subagent；stage=0T；detail 含映射摘要：可信/部分/缺失/存疑各阶段数）；
+> - `intake.adjudicated`：用户完成某阶段逐段裁决时记录（actor=human 或 orchestrator 代记；stage=0T；decision 含"接受为基线/部分接受/忽略重做"；ref 指向 `docs/intake/intake-report.md` 中该阶段裁决行）。
+>
+> **谁/阶段/输入引用/决策/产出/证据位置**六要素缺一即不完整（指标：审计事件完整率 100%）。
+
+
+## 五、Task 包结构
+
+```
+docs/backlog/tasks/T-104/
+  task.yaml          # Task 卡:id/验收标准/需求ID/依赖声明/触及聚合/DoD
+  manifest.yaml       # 切片引擎产出(slice-engine-spec.md §四)
+  negative_prompts.md # 禁做清单(防越界切片/防 mock 掩盖)
+  report.md          # executor 交付:产出/证据/未决问题/变更请求
+```
+
+- Developer subagent 载荷 = 白名单：`task.yaml + manifest.yaml + negative_prompts.md + 闭包指定源码路径`；
+- Reviewer subagent 载荷 = `manifest.yaml + report.md + 产出代码 diff`。
+
+## 六、追溯矩阵（traceability.md）
+
+表格行：`| RequirementID | DomainModel | TaskID | TestCase |`，覆盖率 100% 由门禁校验。
+
+## 七、阶段状态与断点（docs/state.md）
+
+**位置**：`docs/state.md`（外壳进度数据源，★ 见 §一；原项目根位置作废）。
+
+每阶段一张表：`| 阶段 | 状态 | 断点描述 | 证据引用 |`。
+
+**状态枚举**：文件只存 **`in_progress` / `completed` 两态**；UI 可派生"待审批""驳回回退"等显示态，**不写入文件**。门禁三值（passed/passed_with_reestimate/rejected）单独记在 `docs/gates/` 门禁结果中，不混入状态列。
+
+流转前置检查：目标阶段的前置产出与门禁证据文件存在，缺失即拒绝（防跳过机制）。
+
+## 八、memory/ 过程线
+
+每阶段 run 一条：`| 阶段 | runID | 参与agent | 输入引用 | 输出引用 | 耗时 |`。接手模式 run 额外标 `entry: takeover`。
+
+## 九、门禁证据与裁决（gates/）
+
+**证据与裁决分离。**
+
+- `docs/gates/<task-id>-evidence.md`：结论（通过/有条件通过/驳回/阻塞）+ 证据清单（追溯覆盖率/图纸比对/单测/静态检查/构建日志/人工评审）+ 偏差类型与路由目标——**供人读**；
+- `docs/gates/<step>-<verdict>-<ts>.json`：verdict 三值 + reestimateItems/rollbackTo/reason/decidedAt——**供机器消费**。
+
+**无证据文件不得流转**；裁决 json 不可覆盖（gateId 唯一）。
+
+## 十、交付基线（baseline/）
+
+`docs/baseline/<date>-<version>/`：文档快照（PRD/模型/拆解/门禁证据）+ 代码 git tag + 测试报告 + 审计包索引（recovered/new 分离清单）。锁定后 append-only。
+
+**审计包索引说明**：基线中的"审计包索引"指向 `docs/decisions/` 中按 recovered/new 分离的决策记录 + `docs/audit/events.jsonl` 的事件区间引用，不复制原始记录（避免双份维护）。
+
+## 十一、接手模式产物（intake/）
+
+- **`intake-report.md`**：含**阶段映射表**（逐阶段：0–14 | 映射状态（可信/部分/缺失/存疑） | 质量初评（标"建议，非结论"） | 证据引用 | 用户裁决（接受/部分/忽略，待填））+ 已有产出清单 + 缺失/冲突/质量初评 + 建议续跑入口（人可改）；
+- **`gap-report.md`**：缺口×严重级×建议补全动作×是否需人决策；
+- **`supplement-plan.md`**：补全方案（**仅"部分接受"阶段生成**；逐项含 accept/reject 通道，禁一键；可部分采纳）；
+- **裁决记录**：每阶段的用户裁决（接受为基线/部分接受/忽略重做）append 到 `docs/decisions/`，来源标 recovered（接受既有）/ new（新补）。
+
+**字段要点**：阶段映射表是逐段裁决的输入，逐阶段一行，不得合并；质量初评强制带"建议，非结论"标记；补全方案与 gap 逐项对应，每项有 accept/reject 状态；断点续跑目标 = 最低未接受阶段或用户指定阶段。
+
+## 十二、版本化规则
+
+- 所有 Artifact 升版 = 新文件 `v<N>.md` 或 git commit，旧版不可覆盖；
+- Manifest 钉 `design_doc_version`，升版触发受影响 Task 重切片（slice-engine-spec §七）；
+- 基线归档后任何变更走 ChangeRequested → 影响分析 → 新基线。
+
+## 十三、外壳注册表（规范层）
+
+- **语义**：全局项目登记表，记录"有哪些项目、每个项目在哪"，是项目列表页的枚举数据源；**不属于任何 workspace 的资产库**。
+- **位置**：由 DSH 存储子系统管理的全局位置，**不位于任何项目目录内，具体路径见技术设计文档**（不在本规范硬编码）。
+- **写入方（规范层）**：**外壳侧**（非 bootstrap 会话内 agent）；注册表属外壳自身配置类数据，不属项目资产；具体写入通道（Host 侧 API 或 agent 写）见技术设计文档。
+- **读取方**：项目列表页（外壳只读）。
+- **追加语义**：append-only，只增不改（同审计纪律）。
+- **字段**：`ts`、`path`、`name`、`state_ref`。
+
+## 十四、评审单 schema
+
+**载体**：`docs/reviews/<stage>-review-<round>.md`（每阶段每轮一份，append-only 轮次）。
+
+**字段结构**：
+
+```markdown
+# 评审单:<阶段> · 第 N 轮 · <日期>
+methodology_version: <载体版本>
+
+## 产出清单(本阶段产出物,逐条:名称/路径/一句话)
+## 假设(本阶段新增假设)
+## 风险(本阶段新增风险)
+## 待决问题(逐条:问题/选项/建议——末尾固定带自由输入入口)
+## 证据引用(门禁证据/测试/图表路径)
+## 决策选项(approve 基线 / 部分采纳 / 驳回+理由——经 ask_user_question)
+```
+
+**使用纪律**：
+- 批量评审单=人一次审完的载体（单人模式认知负荷约束）；**禁一键确认**——交互型任务的决策选项必须含"部分采纳/驳回"通道；
+- 各阶段产出时由 orchestrator 汇总生成，落盘后经 ask_user_question 呈人；
+- 决策 append `docs/decisions/`（一条决策一条记录），评审单轮次不覆盖；
+- 接手模式评审单标注 recovered/new 来源；
+- **生成归属**：orchestrator 派当前阶段的执行子代理生成评审单草稿 → orchestrator 汇总落盘 `docs/reviews/<stage>-review-<round>.md` → `ask_user_question` 呈人。orchestrator 不读原文；评审单文件由子代理写，orchestrator 只做落盘确认与决策记录。
+
+## 十五、位置明确化
+
+- `state.md` → `docs/state.md`（统一，外壳数据源）；
+- `audit/events.jsonl` → `docs/audit/events.jsonl`；
+- `scaffold-manifest.md` → `docs/scaffold-manifest.md`；
+- `bootstrap-config.json` → `docs/bootstrap-config.json`；
+- 决策日志 → `docs/decisions/`（替代单文件）；
+- 画布 → `docs/events/canvas.md`；
+- 统一目录树：prd/ events/ strategic/ tactical/ architecture/ ui/ backlog/ gates/ baseline/ intake/ memory/ index-cards/ audit/ decisions/（以 §一 为准，技能文件已全部对齐）。
+
+## 十六、变更记录
+
+- v0.3：落地版初稿。
+- v0.4：对齐 PRD v0.10——目录树/决策日志/state 两态/证据裁决分离/注册表写入方。
+- v0.5：§十一 补阶段映射表、逐段裁决记录、补全方案 accept/reject、质量初评"建议非结论"标记。
+- v0.6：§十三 位置与写入方标"待技术设计确认"。
+- v0.7：§十三 回归规范层——删 `ctx.storageDomain`/候选 A/B/绝对路径，位置与写入通道改"见技术设计文档"；§一 末尾版本残留清理；§四 示例路径补 `docs/` 前缀。
+- **v0.8（本版）**：§四 补 intake 审计事件类型；§十 补审计包索引与 decisions 关系说明；§十三 写入方措辞改为"外壳侧"。
+
