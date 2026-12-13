@@ -1,0 +1,4 @@
+- insert:
+    - id: spike-storage
+      name: spike-storage
+      config: {}

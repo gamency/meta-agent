@@ -1,0 +1,4 @@
+- insert:
+    - id: spike-slot
+      name: spike-slot
+      config: {}

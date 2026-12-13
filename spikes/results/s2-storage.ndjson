@@ -1,0 +1,9 @@
+{"step":"facility","ts":"2026-12-13T16:43:04.558Z","storageDomain":"object"}
+{"step":"put_get","ts":"2026-12-13T16:43:07.266Z","ok":true,"readback":{"id":"p1","ts":"2026-12-13T16:43:05.285Z"}}
+{"step":"get_missing","ts":"2026-12-13T16:43:07.266Z","ok":true}
+{"step":"invalid_record","ts":"2026-12-13T16:43:07.333Z","rejected":false,"note":"schema 未拦截"}
+{"step":"disk","ts":"2026-12-13T16:43:07.355Z","dshHome":"/mnt/ai-storage/dsh/storages","entries":[{"path":"/storages/meta_agent.json"}]}
+{"step":"after_close","ts":"2026-12-13T16:43:07.356Z","threw":true,"code":"closed"}
+{"step":"close","ts":"2026-12-13T16:43:07.361Z","ok":false,"error":"invalid-record: domain 'meta_agent': stored record 'bad' in table 'registry' does not match its schema"}
+{"step":"agent_visibility","ts":"2026-12-13T16:43:07.361Z","tools_registered":"(none — 本插件零注册)","storageDomain_model_facing":false,"note":"README Model Experience: registers no tools, injects no prompts, appends no session events"}
+{"step":"done","ts":"2026-12-13T16:43:07.361Z"}
