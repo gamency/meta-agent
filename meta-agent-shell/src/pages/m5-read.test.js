@@ -1,0 +1,152 @@
+/**
+ * M5 编排层 + Host 读接口单测（T1.2 验收）。
+ * 运行：node --test src/pages/m5-read.test.js src/host/host-read.test.js
+ *
+ * fixture：__fixtures__/（state.md / scaffold-manifest.md / bootstrap-config.json）。
+ * M5 用注入式假 readers（生产由 Host host-read.js 提供）；Host 读层用假 ctx.fs
+ * 直读 fixture 文件。
+ */
+import { test } from 'node:test'
+import assert from 'node:assert/strict'
+import { readFileSync } from 'node:fs'
+import { fileURLToPath } from 'node:url'
+import { dirname, join } from 'node:path'
+import { readProjectView } from './m5-read.js'
+import { readAsset, readConfig } from '../host/host-read.js'
+
+const HERE = dirname(fileURLToPath(import.meta.url))
+const FX = join(HERE, '..', 'shared', '__fixtures__')
+
+/** 假 ctx.fs：直读 fixture 目录（resolve 返回 {targetKey}，readText 读文件）。
+ *  overrides 键为 relPath（如 'docs/state.md'），按后缀匹配 resolve 后的全路径。 */
+function fakeFs(overrides = {}) {
+  const read = (fullPath) => {
+    const rel = fullPath.replace(/^.*?(docs\/.*)$/, '$1') // 取 docs/ 之后的相对路径
+    if (overrides[rel] !== undefined) return overrides[rel]
+    return readFileSync(join(FX, rel.replace(/^docs\//, '')), 'utf8')
+  }
+  return {
+    resolve: async (p) => ({ targetKey: p }),
+    readText: async (target) => {
+      const rel = (target.targetKey ?? '').replace(/^.*?(docs\/.*)$/, '$1')
+      if (overrides[rel] === '__MISSING__') {
+        const e = new Error('ENOENT: no such file or directory')
+        e.code = 'FS_NOT_FOUND'
+        throw e
+      }
+      return read(target.targetKey)
+    },
+  }
+}
+
+/** 生产形态 readers（Host 读层 + 假 ctx.fs）。 */
+function hostReaders(ctx) {
+  return { ctx, readAsset, readConfig }
+}
+
+test('全资产可用：视图模型含 hero/groups/nodes/files/config', async () => {
+  const view = await readProjectView({
+    projectPath: '/fake/project',
+    readers: hostReaders({ fs: fakeFs() }),
+    context: { currentStep: 0 },
+  })
+  assert.equal(view.ok, true)
+  assert.equal(view.schemaVersion, 1)
+  assert.equal(view.data.groups.length, 5)
+  assert.equal(view.data.nodes.length, 10)
+  assert.equal(view.data.files.files.length, 7)
+  assert.equal(view.data.config.delivery, 'web')
+  assert.deepEqual(view.missing, [])
+  // hero：currentStep=0 → g1-prep 组 + step 0 节点
+  assert.equal(view.data.hero.groupId, 'g1-prep')
+  assert.equal(view.data.hero.nodeStep, 0)
+})
+
+test('并行读：三资产并发调用 readers', async () => {
+  const calls = []
+  const readers = {
+    readAsset: async (ctx, p, rel) => {
+      calls.push(rel)
+      return { ok: true, data: { text: readFileSync(join(FX, rel.replace(/^docs\//, '')), 'utf8') } }
+    },
+    readConfig: async () => {
+      calls.push('config')
+      return { ok: true, data: { delivery: 'web' }, missing: [] }
+    },
+  }
+  await readProjectView({ projectPath: '/p', readers, context: {} })
+  assert.equal(calls.length, 3)
+})
+
+test('部分失败：scaffold 缺失 → 可用 + not-generated 归因', async () => {
+  const readers = hostReaders({
+    fs: fakeFs({ 'docs/scaffold-manifest.md': '__MISSING__' }),
+  })
+  const view = await readProjectView({
+    projectPath: '/p', readers, context: { currentStep: 0 },
+  })
+  assert.equal(view.ok, true) // state 可用 → 项目级成功
+  assert.equal(view.data.files, null) // scaffold 不可用
+  assert.equal(view.missing.length, 1)
+  assert.equal(view.missing[0].code, 'not-generated')
+  assert.equal(view.missing[0].field, 'docs/scaffold-manifest.md')
+  // state 仍渲染
+  assert.equal(view.data.nodes.length, 10)
+})
+
+test('state 缺失 → 项目级失败信封（视图渲染空态）', async () => {
+  const readers = hostReaders({
+    fs: fakeFs({ 'docs/state.md': '__MISSING__' }),
+  })
+  const view = await readProjectView({ projectPath: '/p', readers, context: {} })
+  assert.equal(view.ok, false)
+  assert.equal(view.code, 'not-generated')
+  assert.equal(view.missing.length, 1)
+})
+
+test('归因分类：currentStep 靠前 + step-0 资产缺失 → not-reached', async () => {
+  // step-0 资产（state）与 currentStep=-1：步序 > 当前步 → not-reached
+  const readers = hostReaders({
+    fs: fakeFs({ 'docs/state.md': '__MISSING__' }),
+  })
+  const view = await readProjectView({
+    projectPath: '/p', readers, context: { currentStep: -1 },
+  })
+  assert.equal(view.ok, false)
+  assert.equal(view.missing[0].code, 'not-reached')
+})
+
+test('readers 未注入 → 诚实失败信封（不静默）', async () => {
+  const view = await readProjectView({ projectPath: '/p', context: {} })
+  assert.equal(view.ok, false)
+  assert.equal(view.code, 'write-failed')
+  assert.match(view.message, /readers 未注入/)
+})
+
+test('Host readAsset：真实 fixture 读取成功', async () => {
+  const r = await readAsset({ fs: fakeFs() }, '/p', 'docs/state.md')
+  assert.equal(r.ok, true)
+  assert.match(r.data.text, /阶段 \| 状态/)
+})
+
+test('Host readAsset：文件缺失 → not-generated 信封', async () => {
+  const r = await readAsset({ fs: fakeFs({ 'docs/state.md': '__MISSING__' }) }, '/p', 'docs/state.md')
+  assert.equal(r.ok, false)
+  assert.equal(r.code, 'not-generated')
+  assert.match(r.detail, /ENOENT|no such file/)
+})
+
+test('Host readConfig：配置对象 + 字段级 missing', async () => {
+  const full = { schema: 'meta-agent-config/1', delivery: 'web', complexity: 'std' }
+  const r = await readConfig({ fs: fakeFs({ 'docs/bootstrap-config.json': JSON.stringify(full) }) }, '/p')
+  assert.equal(r.ok, true)
+  assert.equal(r.data.delivery, 'web')
+  assert.equal(r.missing.length, 0)
+  // 缺 delivery + complexity → 两条 field-missing 归因
+  const partial = { schema: 'meta-agent-config/1' }
+  const r2 = await readConfig({ fs: fakeFs({ 'docs/bootstrap-config.json': JSON.stringify(partial) }) }, '/p')
+  assert.equal(r2.ok, true)
+  assert.equal(r2.missing.length, 2)
+  assert.equal(r2.missing[0].code, 'field-missing')
+  assert.equal(r2.missing[0].field, 'delivery')
+})

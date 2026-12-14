@@ -25,8 +25,9 @@ domain 声明=成功（defineDomain({name:'meta_agent', version:1, tables:{regis
 - 基座 dsh-base 已挂 `storage`（dsh-storage）+ `storage-json`（root=`dshHomePath('storages')`）+ `storage-domain`（backend: json），无需自建后端。
 - **API 形态修正**：真实调用是 `ctx.storageDomain.open(spec)`（传 defineDomain 产出的 spec 对象），不是 spike 草案里的 `open({name})`；表句柄 `h.table('registry')`，`put(key, record)` / `get(key)`（同步读内存权威态）。
 - close 语义：`h.close()` 后 get 抛 `DomainError('closed')`；同名 domain 释放后可 reopen；插件卸载时 facility 自动 closeAll，无残留。
-- schema 校验：stored record 不匹配 schema 时，open 阶段以 `invalid-record`（点名 table+key）fail loud；写入阶段 schema.parse 失败被拒（注意：duck-typed schema 的 parse 返回值即存储值，zod 语义等价；生产 bundle 应声明 zod 依赖）。
-- schema 须满足 `UNIT_NAME_RE`（`meta_agent` 通过）；version 非负整数。
+- schema 校验：stored record 不匹配 schema 时，**open/reopen 阶段**以 `invalid-record`（点名 table+key）fail loud——S2 实证（坏记录 `{id:123}` 在重开时被拒）；schema 须满足 `UNIT_NAME_RE`（`meta_agent` 通过），version 非负整数。
+- **边界记录（2026-12-14 复核补录，ndjson 实证）**：**写入阶段即时校验未被触发**——`put('bad', {id:123})` 当时成功落盘（`invalid_record: rejected:false`），拒绝发生在**下一次 open**。原文「写入阶段 schema.parse 失败被拒」为 README 口径推断，S2 未触发该路径。推论：坏记录会静默写入 registry，直到下次 open 才炸（外壳每次启动都 open → F1 触发路径）；M8 的 appendRegistry 必须自行前置 schema.parse，不能依赖 domain 写时拒绝。
+- zod 依赖说明：duck-typed schema 是 S2 实跑验证形态（spike 环境 zod 不可解析）；`domainTable` 运行时不做 zod 实例检查，仅需 `parse` 语义；**zod 本身未被 domainTable 验证过**，T2.1 换 zod 为同接口替换，roundtrip 断言保留。
 
 ## S3 结论：已装插件用的是 sidebar.panellist（list 席位，root scope）；
 本插件注册=成功（`ctx.slots.inject('sidebar.panellist', () => ctx.slots.register({name:'sidebar.panellist', id, order, label}, Icon))` + 配对 `ctx.slots.inject('main', () => ctx.slots.register({name:'main', key:id}, Page))`，零 already declared 冲突）；与 dsh-agents / meta-agent-min / dsh-ssh / task-board 等 4 个已装 panellist 插件共存=是（同时在线，list 多注册按 order 排序）；
@@ -52,6 +53,13 @@ cleanup=无残留（remove_bundle 后零 slot 警告）；
 - 结构化块以 user 消息 content 到达，agent 可见；prompt schema 可用 `<!--meta-agent-config {...}-->` 注释块定稿（M10）。
 
 ---
+
+## M1 补充实证（2026-12-14，批次 0 期间）
+
+- **激活失败行为**：植入坏记录（`registry.bad={id:123}`）→ `install_bundle` → `application: failed`，诊断精确点名 `DomainError: domain 'meta_agent': stored record 'bad' in table 'registry' does not match its schema`——apply rejection → fiber FAILED，机制+行为双确认（cordis fiber.ts 源码 + 行为实验）；
+- **重装探针**（m1-reinstall-probe.ndjson）：install → remove → reinstall，apply 计数 1→2、两次 open 均成功——close 挂 disposer 生效（无 already-open 撞车）、模块级句柄无残留（模块重新求值）；
+- **干净版回归**：探针代码移除后 install → active（fiberPhase: active）→ remove 零警告；
+- **Host 侧模块加载**：普通 ESM（相对 + 裸 import 直接生效，坏记录诊断中的 M8 schema 错误文本为加载证据）；Client 侧才是 ModuleLoader 工厂（另一套）。
 
 ## v1.0 可直接落定的选型
 

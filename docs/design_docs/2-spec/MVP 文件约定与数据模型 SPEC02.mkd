@@ -1,8 +1,9 @@
-# MVP 文件约定与数据模型（v0.8 稳定版）
+# MVP 文件约定与数据模型（v0.9 稳定版）
 
 > 上游依据：PRD v0.11 §8；ONBOARDING 记忆层约定。以文件约定实现资产库，插件直接读这些文件。
 > 原则：append-only、版本化、orchestrator 只读 L0+断点、重活派 subagent。
 > **v0.8 变更**：§四 审计事件枚举补 `intake.mapped` / `intake.adjudicated`；§十 补审计包索引与 decisions 的关系说明；§十三 写入方措辞修正（"外壳侧"而非"外壳自身配置"）。
+> **v0.9 变更**：§五 补 diff 锚定规则；§十四 评审单 schema 加"证据等级"字段与使用纪律。
 
 ---
 
@@ -99,6 +100,8 @@ docs/backlog/tasks/T-104/
 - Developer subagent 载荷 = 白名单：`task.yaml + manifest.yaml + negative_prompts.md + 闭包指定源码路径`；
 - Reviewer subagent 载荷 = `manifest.yaml + report.md + 产出代码 diff`。
 
+**diff 锚定规则**：Reviewer 的“产出代码 diff”按以下之一界定本 task 范围——① commit message 带 `task_id`；② manifest 声明 `touched_paths`。二选一，项目在 AGENTS.md 定。reviewer 按此锚定，不靠“猜哪些 diff 属于这个 task”。
+
 ## 六、追溯矩阵（traceability.md）
 
 表格行：`| RequirementID | DomainModel | TaskID | TestCase |`，覆盖率 100% 由门禁校验。
@@ -110,6 +113,10 @@ docs/backlog/tasks/T-104/
 每阶段一张表：`| 阶段 | 状态 | 断点描述 | 证据引用 |`。
 
 **状态枚举**：文件只存 **`in_progress` / `completed` 两态**；UI 可派生"待审批""驳回回退"等显示态，**不写入文件**。门禁三值（passed/passed_with_reestimate/rejected）单独记在 `docs/gates/` 门禁结果中，不混入状态列。
+
+> v0.9.1 澄清（T1.1 裁决，2026-12-14）：两态约束针对**派生态不写入文件**（待审批/驳回回退等五态派生不落盘）。**未开始的步**允许显式标 `未开始`/⏳ 行（等价于缺省不在表内），解析层按 not-started 容忍处理；真实项目 state.md 普遍显式标未开始行。
+>
+> v0.9.2 澄清（T1.1 收尾裁决，2026-12-14，架构组建议 (a)）：**0T 不占独立行**——0T 是接手变体（与 step 0 同阶段的两个形态：Fresh 走 0、Takeover 走 0T），接手项目用 step 0 行的状态表达变体，接手标记经 `bootstrap-config.json` 的 `intake` 字段判（SPEC-02 §一 / 技术设计文档 §3.4 key 契约）。state.md 出现 0T 行按契约违规处理（解析层报 parse-failed，诚实报错）。
 
 流转前置检查：目标阶段的前置产出与门禁证据文件存在，缺失即拒绝（防跳过机制）。
 
@@ -174,12 +181,18 @@ methodology_version: <载体版本>
 ## 决策选项(approve 基线 / 部分采纳 / 驳回+理由——经 ask_user_question)
 ```
 
+## 证据等级（每个关键断言/待决项带等级）
+- 实证：可指回证据（文件行/实验记录/ndjson 路径）
+- 推断：无直接证据，基于文档/源码推断
+- 假设：未验证，须绑定验证点
+
 **使用纪律**：
-- 批量评审单=人一次审完的载体（单人模式认知负荷约束）；**禁一键确认**——交互型任务的决策选项必须含"部分采纳/驳回"通道；
+- 批量评审单=人一次审完的载体（单人模式认知负荷约束）；**禁一键确认**——交互型任务的决策选项必须含“部分采纳/驳回”通道；
 - 各阶段产出时由 orchestrator 汇总生成，落盘后经 ask_user_question 呈人；
 - 决策 append `docs/decisions/`（一条决策一条记录），评审单轮次不覆盖；
 - 接手模式评审单标注 recovered/new 来源；
 - **生成归属**：orchestrator 派当前阶段的执行子代理生成评审单草稿 → orchestrator 汇总落盘 `docs/reviews/<stage>-review-<round>.md` → `ask_user_question` 呈人。orchestrator 不读原文；评审单文件由子代理写，orchestrator 只做落盘确认与决策记录。
+- **证据等级纪律**：标“实证”但指不回证据的，hygiene 判阻断。
 
 ## 十五、位置明确化
 
@@ -198,5 +211,5 @@ methodology_version: <载体版本>
 - v0.5：§十一 补阶段映射表、逐段裁决记录、补全方案 accept/reject、质量初评"建议非结论"标记。
 - v0.6：§十三 位置与写入方标"待技术设计确认"。
 - v0.7：§十三 回归规范层——删 `ctx.storageDomain`/候选 A/B/绝对路径，位置与写入通道改"见技术设计文档"；§一 末尾版本残留清理；§四 示例路径补 `docs/` 前缀。
-- **v0.8（本版）**：§四 补 intake 审计事件类型；§十 补审计包索引与 decisions 关系说明；§十三 写入方措辞改为"外壳侧"。
-
+- **v0.8（本版）**：§四 补 intake 审计事件类型；§十 补审计包索引与 decisions 关系说明；§十三 写入方措辞改为“外壳侧”。
+- **v0.9（本版）**：§五 末尾补 diff 锚定规则（commit message 带 task_id 或 manifest 声明 touched_paths，二选一，AGENTS.md 定）；§十四 评审单 schema 字段结构加“证据等级”（实证/推断/假设），使用纪律加“标实证但指不回证据的，hygiene 判阻断”。

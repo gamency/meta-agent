@@ -1,0 +1,9 @@
+{
+  "schema": "meta-agent-config/1",
+  "delivery": "web",
+  "complexity": "std",
+  "memory": true,
+  "skills": true,
+  "constitution": true,
+  "pipeline": true
+}

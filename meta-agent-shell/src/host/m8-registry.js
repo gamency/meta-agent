@@ -7,6 +7,13 @@
  *
  * TODO(T2.1)：zod record schema（§3.5）；appendRegistry/readRegistry 实现；
  * 重复 key 拒绝；close 后 get 抛 DomainError('closed')。
+ * 句柄取用：M1（index.js）apply 内 open，经 getDomainHandle() 取（fail-loud 在 M1）。
+ *
+ * 为什么 appendRegistry 必须前置 schema.parse（S2 实证推论）：
+ *   domain 写入阶段不拦截坏记录（put 成功落盘）→ 坏记录静默进 registry
+ *   → 下次外壳启动 domain.open 时 invalid-record fail loud
+ *   → 整个 meta_agent domain 打不开 → 项目列表读不到 → F1 触发。
+ *   所以写时拦截必须由 M8 自己做，依赖 domain 写时拒绝 = 把 F1 延迟到下次启动。
  */
 export const registryRecordSchema = {
   // 批次 0：duck-typed schema（parse 语义等价，S2 已实证 open 阶段校验可用）。

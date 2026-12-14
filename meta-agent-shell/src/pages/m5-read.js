@@ -1,13 +1,152 @@
 /**
- * M5 数据读取编排层（Client 侧）——落地文件。
- * 批次：T1.2。依赖：M7、Host 读接口（§3.1 readAsset/readRegistry/readConfig/listProjects）。
+ * M5 数据读取编排层（Client 侧）——T1.2 实现。
  *
- * 职责（技术设计文档 §2）：调 Host 读接口，聚合 state/decisions/memory/
- * execution-map/bootstrap-config，输出视图模型；不做解析（解析在 M7）。
- * 唯一聚合层（D9），避免各视图各读各的。
+ * 契约（技术设计文档 §2/§3.1/§3.4）：
+ * - 调 Host 读接口（注入式 readers，单测可换假实现），聚合
+ *   state/scaffold-manifest/bootstrap-config，输出视图模型；
+ * - 不做解析（解析在 M7）——M5 只做编排 + 业务归因分类；
+ * - 唯一聚合层（D9）：各视图（M3/M4）只消费本层视图模型，不各读各的；
+ * - 部分失败返回「可用 + 失败归因」，不崩（§3.1）；
+ * - 缺失归因分类（§3.4 六类）：M5 判 not-reached / skipped-optional /
+ *   type-disabled，解析层判 not-generated / parse-failed / field-missing。
  *
- * TODO(T1.2)：聚合编排 + 部分失败“可用 + 失败归因”。
+ * 视图模型：
+ * { schemaVersion: 1, ok, data: { hero, groups, nodes, files, config }, missing }
+ * hero：当前组/当前节点（context.currentStep 定位）；state 不可解析时 ok:false。
  */
-export async function readProjectAssets() {
-  throw new Error('M5 readProjectAssets: 桩未实现（T1.2）')
+import { parseState, parseScaffold } from '../shared/m7-parse.js'
+
+export const VIEW_SCHEMA_VERSION = 1
+
+/** T1.2 资产（均为 step-0 级：缺省 = bootstrap 未完成 → not-generated）。 */
+const ASSETS = [
+  { key: 'state', relPath: 'docs/state.md', parse: parseState },
+  { key: 'scaffold', relPath: 'docs/scaffold-manifest.md', parse: parseScaffold },
+  { key: 'config', relPath: 'docs/bootstrap-config.json', hostParse: true },
+]
+
+/**
+ * 缺失归因分类（§3.4 六类，业务上下文类由 M5 判）：
+ * 步序 > currentStep → not-reached；配置开关关 → skipped-optional；
+ * 交付类型不启用 → type-disabled；否则 not-generated（解析层兜底码）。
+ * T1.2 资产均为 step-0 级，当前仅 not-generated 分支会命中；
+ * 其余分支为 step-scoped 资产（decisions/memory，第二批）预留。
+ */
+function classifyAbsence(step, context) {
+  const cur = context.currentStep
+  if (cur != null && step > cur) return 'not-reached' // currentStep 已知且步序超前
+  const cfg = context.config ?? {}
+  if (cfg.flags && cfg.flags[`skip-${step}`] === true) return 'skipped-optional'
+  if ((cfg.disabledSteps ?? []).includes(step)) return 'type-disabled'
+  return 'not-generated'
+}
+
+/** hero：当前组 + 当前节点（currentStep 定位）。 */
+function buildHero(groups, nodes, currentStep) {
+  if (currentStep == null) return null
+  const group = groups.find((g) => g.stages.includes(currentStep))
+  const node = nodes.find((n) => n.step === currentStep)
+  if (!group || !node) return null
+  return {
+    groupId: group.id,
+    groupTitle: group.title,
+    nodeStep: node.step,
+    nodeTitle: node.title,
+    state: node.fiveState,
+  }
+}
+
+/**
+ * readProjectView：项目路径 + 注入式 readers + context → 视图模型。
+ * readers：{ readAsset(ctx, projectPath, relPath), readConfig(ctx, projectPath) }
+ * 生产路径由 Host 侧 host-read.js 提供（§3.1），单测注入假实现。
+ */
+export async function readProjectView({ projectPath, readers, context = {} } = {}) {
+  if (!readers?.readAsset) {
+    return {
+      schemaVersion: VIEW_SCHEMA_VERSION, ok: false,
+      code: 'write-failed', message: 'readers 未注入（生产由 Host 读接口提供）',
+    }
+  }
+  const ctx = readers.ctx ?? { projectPath }
+
+  // 并行读（§3.1 单项目多文件并行）+ 部分失败归因
+  const settled = await Promise.allSettled(
+    ASSETS.map(async (asset) => {
+      if (asset.hostParse) {
+        const r = await readers.readConfig(ctx, projectPath)
+        return { asset, envelope: r }
+      }
+      const r = await readers.readAsset(ctx, projectPath, asset.relPath)
+      return { asset, envelope: r }
+    }),
+  )
+
+  const parts = {}
+  const missing = []
+  let stateOk = false
+  for (const s of settled) {
+    const { asset, envelope } = s.status === 'fulfilled' ? s.value : {
+      asset: null,
+      envelope: { ok: false, code: 'parse-failed', message: '读取异常' },
+    }
+    if (!asset) {
+      missing.push({ code: 'parse-failed', field: '读取', detail: envelope?.message })
+      continue
+    }
+    if (!envelope.ok) {
+      // M5 分类：业务归因优先（not-reached/skipped-optional/type-disabled），
+      // 否则保留解析层码（not-generated/parse-failed）
+      const code = ['not-reached', 'skipped-optional', 'type-disabled']
+        .includes(classifyAbsence(asset.step ?? 0, context))
+        ? classifyAbsence(asset.step ?? 0, context)
+        : envelope.code
+      missing.push({ code, field: asset.relPath, detail: envelope.message })
+      parts[asset.key] = null
+      continue
+    }
+    if (asset.hostParse) {
+      parts.config = envelope.data
+      if (envelope.missing?.length) missing.push(...envelope.missing.map((m) => ({ ...m, field: `bootstrap-config.${m.field ?? ''}` })))
+      continue
+    }
+    const parsed = asset.parse({
+      text: envelope.data.text,
+      exists: true,
+      context,
+    })
+    parts[asset.key] = parsed.ok ? parsed.data : null
+    if (!parsed.ok) {
+      missing.push({ code: parsed.code, field: asset.relPath, detail: parsed.detail })
+    } else if (parsed.missing?.length) {
+      missing.push(...parsed.missing.map((m) => ({ ...m, field: `${asset.relPath}#${m.field ?? ''}` })))
+    }
+    if (asset.key === 'state') stateOk = parsed.ok
+  }
+
+  if (!stateOk) {
+    // state 是进度数据源：不可解析 → 项目级失败信封（视图渲染空态 + 归因）
+    const stateMissing = missing.filter((m) => m.field?.startsWith('docs/state.md'))
+    return {
+      schemaVersion: VIEW_SCHEMA_VERSION,
+      ok: false,
+      code: stateMissing[0]?.code ?? 'not-generated',
+      detail: stateMissing[0]?.detail ?? 'state.md 不可解析',
+      missing,
+    }
+  }
+
+  const state = parts.state
+  return {
+    schemaVersion: VIEW_SCHEMA_VERSION,
+    ok: true,
+    data: {
+      hero: buildHero(state.groups, state.nodes, context.currentStep),
+      groups: state.groups,
+      nodes: state.nodes,
+      files: parts.scaffold ?? null,
+      config: parts.config ?? null,
+    },
+    missing,
+  }
 }
