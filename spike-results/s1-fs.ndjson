@@ -1,0 +1,6 @@
+{"step":"existence","ts":"2026-12-13T16:34:42.578Z","fs_writeText":"function","fs_editText":"function","fs_resolve":"function","fs_readText":"function","fs_sandboxMode":"workspace-write","workspaceFiles_writeText":"undefined","workspaceFiles_read":"function","workspaceFiles_stat":"function"}
+{"step":"workspace_write","ts":"2026-12-13T16:34:47.051Z","ok":true,"version":"2065:13238623:5:1797179686170300037:1797179686999199418","readback":"hello"}
+{"step":"outside_write","ts":"2026-12-13T16:34:47.057Z","ok":false,"error":"FS_SANDBOX_DENIED: cannot write \"/etc/spike-s1-outside.txt\": file access denied under workspace-write mode"}
+{"step":"editText","ts":"2026-12-13T16:34:47.164Z","ok":true,"version":"2065:13238628:5:1797179687061392592:1797179687162202363","readback":"world"}
+{"step":"workspaceFiles_surface","ts":"2026-12-13T16:34:47.165Z","writeText":"undefined","editText":"undefined","writeBytes":"undefined","deleteFile":"undefined","methods":["scopeOf","read","readBytes","stat","list","search","changes","relativePath","resolvePage","resolveWindow","inspect","confine","locateFile","statOf","cutPage","@deepseek-ai/dsh-typert-protocol/remote-methods"]}
+{"step":"done","ts":"2026-12-13T16:34:47.165Z"}

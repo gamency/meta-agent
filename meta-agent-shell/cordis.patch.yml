@@ -1,0 +1,4 @@
+- insert:
+    - id: meta-agent-shell
+      name: meta-agent-shell
+      config: {}
