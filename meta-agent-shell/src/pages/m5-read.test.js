@@ -116,11 +116,22 @@ test('归因分类：currentStep 靠前 + step-0 资产缺失 → not-reached', 
   assert.equal(view.missing[0].code, 'not-reached')
 })
 
-test('readers 未注入 → 诚实失败信封（不静默）', async () => {
+test('readers 未注入 → 读失败信封（read-failed，不借写码）', async () => {
   const view = await readProjectView({ projectPath: '/p', context: {} })
   assert.equal(view.ok, false)
-  assert.equal(view.code, 'write-failed')
+  assert.equal(view.code, 'read-failed')
   assert.match(view.message, /readers 未注入/)
+})
+
+test('readers.readConfig 缺失 → read-failed 信封（定位到具体缺失）', async () => {
+  const view = await readProjectView({
+    projectPath: '/p',
+    readers: { readAsset: async () => ({ ok: true, data: { text: '' } }) },
+    context: {},
+  })
+  assert.equal(view.ok, false)
+  assert.equal(view.code, 'read-failed')
+  assert.match(view.message, /readConfig 缺失/)
 })
 
 test('Host readAsset：真实 fixture 读取成功', async () => {
@@ -134,6 +145,27 @@ test('Host readAsset：文件缺失 → not-generated 信封', async () => {
   assert.equal(r.ok, false)
   assert.equal(r.code, 'not-generated')
   assert.match(r.detail, /ENOENT|no such file/)
+})
+
+test('Host readConfig：坏 JSON → parse-failed 信封（不吞成成功）', async () => {
+  const r = await readConfig({ fs: fakeFs({ 'docs/bootstrap-config.json': '{bad json' }) }, '/p')
+  assert.equal(r.ok, false)
+  assert.equal(r.code, 'parse-failed')
+  assert.match(r.message, /JSON 解析失败/)
+})
+
+test('Host readAsset：权限错误 → read-failed 信封（不借解析码）', async () => {
+  const fs = {
+    resolve: async (p) => ({ targetKey: p }),
+    readText: async () => {
+      const e = new Error('EACCES: permission denied')
+      e.code = 'FS_PERMISSION_DENIED'
+      throw e
+    },
+  }
+  const r = await readAsset({ fs }, '/p', 'docs/state.md')
+  assert.equal(r.ok, false)
+  assert.equal(r.code, 'read-failed')
 })
 
 test('Host readConfig：配置对象 + 字段级 missing', async () => {

@@ -18,19 +18,21 @@ import { parseState, parseScaffold } from '../shared/m7-parse.js'
 
 export const VIEW_SCHEMA_VERSION = 1
 
-/** T1.2 资产（均为 step-0 级：缺省 = bootstrap 未完成 → not-generated）。 */
+/** T1.2 资产（均为 step-0 级：缺省 = bootstrap 未完成 → not-generated）。
+ * step 字段为 step-scoped 资产（decisions/memory，第二批）预留。 */
 const ASSETS = [
-  { key: 'state', relPath: 'docs/state.md', parse: parseState },
-  { key: 'scaffold', relPath: 'docs/scaffold-manifest.md', parse: parseScaffold },
-  { key: 'config', relPath: 'docs/bootstrap-config.json', hostParse: true },
+  { key: 'state', step: 0, relPath: 'docs/state.md', parse: parseState },
+  { key: 'scaffold', step: 0, relPath: 'docs/scaffold-manifest.md', parse: parseScaffold },
+  { key: 'config', step: 0, relPath: 'docs/bootstrap-config.json', hostParse: true },
 ]
 
 /**
  * 缺失归因分类（§3.4 六类，业务上下文类由 M5 判）：
- * 步序 > currentStep → not-reached；配置开关关 → skipped-optional；
+ * 步序 > currentStep → not-reached；方法论开关显式关闭 → skipped-optional；
  * 交付类型不启用 → type-disabled；否则 not-generated（解析层兜底码）。
- * T1.2 资产均为 step-0 级，当前仅 not-generated 分支会命中；
- * 其余分支为 step-scoped 资产（decisions/memory，第二批）预留。
+ * 判定依据以技术设计文档 §3.4 为准（config.flags + 交付类型，不新增 config 字段）；
+ * 下方 skip-N/disabledSteps 为第二批 step-scoped 资产的占位映射——
+ * T1.2 资产均为 step-0 级，这两条分支不命中，第二批补 step↔开关映射时替换。
  */
 function classifyAbsence(step, context) {
   const cur = context.currentStep
@@ -62,10 +64,13 @@ function buildHero(groups, nodes, currentStep) {
  * 生产路径由 Host 侧 host-read.js 提供（§3.1），单测注入假实现。
  */
 export async function readProjectView({ projectPath, readers, context = {} } = {}) {
-  if (!readers?.readAsset) {
+  if (!readers?.readAsset || !readers?.readConfig) {
+    // 参数缺失（readers 未注入 / readConfig 缺失）——§3.1 读失败码
     return {
       schemaVersion: VIEW_SCHEMA_VERSION, ok: false,
-      code: 'write-failed', message: 'readers 未注入（生产由 Host 读接口提供）',
+      code: 'read-failed',
+      message: readers?.readAsset ? 'readers.readConfig 缺失' : 'readers 未注入（生产由 Host 读接口提供）',
+      detail: 'readProjectView requires readers.readAsset + readers.readConfig',
     }
   }
   const ctx = readers.ctx ?? { projectPath }
@@ -88,26 +93,28 @@ export async function readProjectView({ projectPath, readers, context = {} } = {
   for (const s of settled) {
     const { asset, envelope } = s.status === 'fulfilled' ? s.value : {
       asset: null,
-      envelope: { ok: false, code: 'parse-failed', message: '读取异常' },
+      envelope: { ok: false, code: 'read-failed', message: '读取异常' },
     }
     if (!asset) {
-      missing.push({ code: 'parse-failed', field: '读取', detail: envelope?.message })
+      missing.push({ code: 'read-failed', field: '读取', detail: envelope?.message })
       continue
     }
     if (!envelope.ok) {
       // M5 分类：业务归因优先（not-reached/skipped-optional/type-disabled），
-      // 否则保留解析层码（not-generated/parse-failed）
-      const code = ['not-reached', 'skipped-optional', 'type-disabled']
-        .includes(classifyAbsence(asset.step ?? 0, context))
-        ? classifyAbsence(asset.step ?? 0, context)
+      // 否则保留 Host 信封码（not-generated/parse-failed/read-failed）
+      const absentCode = classifyAbsence(asset.step ?? 0, context)
+      const code = ['not-reached', 'skipped-optional', 'type-disabled'].includes(absentCode)
+        ? absentCode
         : envelope.code
-      missing.push({ code, field: asset.relPath, detail: envelope.message })
+      missing.push({ code, field: `${asset.relPath}`, detail: envelope.message ?? envelope.detail })
       parts[asset.key] = null
       continue
     }
     if (asset.hostParse) {
       parts.config = envelope.data
-      if (envelope.missing?.length) missing.push(...envelope.missing.map((m) => ({ ...m, field: `bootstrap-config.${m.field ?? ''}` })))
+      if (envelope.missing?.length) {
+        missing.push(...envelope.missing.map((m) => ({ ...m, field: `${asset.relPath}#${m.field ?? ''}` })))
+      }
       continue
     }
     const parsed = asset.parse({
@@ -131,6 +138,7 @@ export async function readProjectView({ projectPath, readers, context = {} } = {
       schemaVersion: VIEW_SCHEMA_VERSION,
       ok: false,
       code: stateMissing[0]?.code ?? 'not-generated',
+      message: stateMissing[0]?.detail ?? 'state.md 不可解析',
       detail: stateMissing[0]?.detail ?? 'state.md 不可解析',
       missing,
     }

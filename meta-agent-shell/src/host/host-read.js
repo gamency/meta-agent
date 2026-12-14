@@ -16,17 +16,18 @@
  */
 import { parseConfig } from '../shared/m7-parse.js'
 
-/** FsError code → 读接口归因（§3.1 总表）。 */
+/** FsError code → 读接口归因（§3.1 总表）。
+ * 文件不存在 → not-generated；内容解析失败（JSON/表格坏）→ parse-failed；
+ * IO 失败（权限/其他）→ read-failed（§3.1 读失败码，不借解析码）。 */
 function readFailureEnvelope(e, relPath) {
-  const code = /FS_NOT_FOUND|not found|ENOENT/i.test(String(e?.code ?? e?.message ?? ''))
-    ? 'not-generated'
-    : 'parse-failed'
-  return {
-    ok: false,
-    code,
-    message: code === 'not-generated' ? `${relPath} 不存在` : `${relPath} 读取失败`,
-    detail: String(e?.message ?? e).slice(0, 120),
+  const msg = String(e?.message ?? e)
+  if (/FS_NOT_FOUND|not found|ENOENT/i.test(msg)) {
+    return { ok: false, code: 'not-generated', message: `${relPath} 不存在`, detail: msg.slice(0, 120) }
   }
+  if (/FS_PERMISSION_DENIED|permission denied|EACCES|EPERM/i.test(msg)) {
+    return { ok: false, code: 'read-failed', message: `${relPath} 读取被拒（权限）`, detail: msg.slice(0, 120) }
+  }
+  return { ok: false, code: 'read-failed', message: `${relPath} 读取失败`, detail: msg.slice(0, 120) }
 }
 
 /** readAsset：项目路径 + 相对路径 → 文本信封（内部 resolve 成 FsTarget）。 */
@@ -40,15 +41,22 @@ export async function readAsset(ctx, projectPath, relPath) {
   }
 }
 
-/** readConfig：bootstrap-config.json → 配置对象信封（含字段级 missing）。 */
+/** readConfig：bootstrap-config.json → 配置对象信封（含字段级 missing）。
+ * parseConfig 的文件级失败（JSON 坏/顶层非对象）必须透传——不能吞成
+ * ok:true+data:undefined（诚实口径：解析失败 ≠ 无数据）。 */
 export async function readConfig(ctx, projectPath) {
   const envelope = await readAsset(ctx, projectPath, 'docs/bootstrap-config.json')
-  if (!envelope.ok) return envelope // not-generated / parse-failed 信封直通
+  if (!envelope.ok) return envelope // not-generated / read-failed 信封直通
   const parsed = parseConfig({ text: envelope.data.text, exists: true, context: {} })
+  if (!parsed.ok) {
+    return { ok: false, code: parsed.code, message: parsed.detail, detail: parsed.detail }
+  }
   return { ok: true, data: parsed.data, missing: parsed.missing }
 }
 
-/** readRegistry：委托 M8（T2.1）；现返回 F1 信封（M8 落地后替换）。 */
+/** readRegistry：委托 M8（T2.1）；现返回 F1 信封（M8 落地后替换）。
+ * TODO(T2.1)：catch 收窄——M8 未实现（module not found/桩 throw）→ registry-unavailable；
+ * M8 运行时报错（schema 校验等）→ 透传其归因码，不一律 registry-unavailable。 */
 export async function readRegistry(ctx) {
   try {
     const { readRegistry: m8Read } = await import('./m8-registry.js')

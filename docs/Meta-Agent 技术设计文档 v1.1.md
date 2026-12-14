@@ -108,6 +108,7 @@
 | `parse-failed` | 读/解析 | 解析失败（畸形内容） | 红「解析失败」+ detail 片段引用 |
 | `field-missing` | 读/解析 | 字段真缺（生成件里缺必填字段） | 琥珀「缺字段：{detail}」 |
 | `registry-unavailable` | 读（F1） | 注册表不可用（未初始化/损坏） | 列表空态「注册表不可用」+ 重试 |
+| `read-failed` | 读 | 文件存在但读取 IO 失败（权限等）/ 参数缺失（readers 未注入） | 错误态「读取失败」+ 重试 |
 | `schema-rejected` | 写 | 写前校验拒绝（必填缺失/坏记录） | 错误态「登记被拒：{message}」 |
 | `duplicate-key` | 写 | 重复登记（append-only 冲突） | 错误态「项目已登记」 |
 | `write-failed` | 写 | 落盘失败（domain backend / fs.writeText） | 错误态「写入失败」+ 重试 |
@@ -174,6 +175,17 @@ parseScaffold({ text, exists, context }) → { schemaVersion, ok, data, missing 
 | `field-missing` 字段真缺 | **解析层** | 解析成功但必填字段空 |
 
 解析层输出「原始事实 + 解析类归因」（后三类）；前两类需业务上下文，由 M5 判——硬塞进纯函数会让单测不可控。
+
+**M5 判 skipped-optional / type-disabled 的判定依据（T1.2 定稿，防两边各发明一套）**：`context.config`（parseConfig 输出的配置对象）——`skipped-optional`：方法论开关显式关闭（`config.flags.memory/skills/constitution/pipeline === false` 且该项目走到该步）；`type-disabled`：交付类型不启用该件（`config` 无对应类型启用声明，交付类型枚举归 SPEC-02 §一）。**判定字段以本节为准**：M5 从 `config.flags` 与交付类型判，不新增 config 字段；config 缺省（无文件/解析失败）时两类都不判，按 not-generated 兜底。
+
+**判定映射表（T1.2 立契约位置，T3.3 前填实——第二批 step-scoped 资产上线前必须定稿）**：
+
+| 判定 | 依据字段 | 映射（step → 归因） | 状态 |
+|---|---|---|---|
+| `type-disabled` | `config.delivery` | 交付类型 → 不启用的 step 集合（如 `delivery:'backend'` → step 2 UI 原型不适用） | ⬜ 待 T3.3 填实（PRD §7.2 步骤表「【可选】」标记 + 交付类型枚举推导） |
+| `skipped-optional` | `config.flags.memory/skills/constitution/pipeline` | 开关 false → 该方法论组件覆盖的 step 集合 | ⬜ 待 T3.3 填实（方法论组件 ↔ step 覆盖表归 PIPELINE §方法论载体） |
+
+空表不是“没有契约”，是“契约位置已立、映射待填”——第二批 step-scoped 资产（decisions/memory 等）上线前此表必须填实，否则 M5 与 parseConfig 各发明一套字段名。
 
 **归属定稿（T1.1，二选一已决）**：**组状态聚合 + 两态→五态派生都放解析层**（产品规则，确定、可测、视图层不重复实现）：
 - `parseState` 输出 `data.groups[]`（**5 组按 PRD v0.12 §7.1 写死**：1 准备 [0] / 2 产品定义 [1,2] / 3 设计与架构 [3–7] / 4 拆解切片 [8,9] / 5 开发交付 [10–14]；组状态聚合，组内 驳回>进行中>未开始>完成，全不适用→不适用；**组内 applicable 节点全完成且无 rejected/in_progress/not-started → 组 completed（not-applicable 不参与判定——completed+not-applicable 混合判 completed）**；组对象含 `progress` = 完成节点数/适用节点数）+ `data.nodes[]`（节点，两态→五态派生：未开始/进行中/完成/不适用/驳回回退，后者需 `context.gateVerdict` 与 `context.typeDisabledSteps`/`skippedOptionalSteps`）；
