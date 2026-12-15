@@ -47,15 +47,28 @@ export const HYGIENE_ITEMS = [
   '单一事实来源核查',
 ]
 
-/** 从 markdown 抽 D/D# 网格（缺项 → null，琥珀）。兼容两种格式：
- * 表格行 `| D1 产品本质 | 内容 |` 与标题行 `## D1 产品本质`。 */
+/** 从 markdown 抽 D/D# 网格（缺项 → null，琥珀）。格式：
+ * 表格行 `| D1 产品本质 | 内容 |`（内容同格）；
+ * 标题行 `## D1 产品本质` + 下一非空行内容（**标签不当内容**——架构组
+ * T1.5 修复轮隐患 3：标题行把标签当内容会显示错）。 */
 export function parsePrdGrid(text) {
   if (typeof text !== 'string' || text.trim() === '') return null
   const byKey = {}
-  for (const line of text.split('\n')) {
+  const lines = text.split('\n')
+  for (let i = 0; i < lines.length; i++) {
+    const line = lines[i]
     let m = line.match(/^\|\s*(D\d+)\s*[^|]*\|\s*(.*?)\s*\|/) // 表格行
-    if (!m) m = line.match(/^##\s*(D\d+)\s*([^|]*?)(?:\s*\|\s*(.*))?$/) // 标题行
-    if (m) byKey[m[1]] = (m[2] ?? m[3] ?? '').trim() || null
+    if (m) { byKey[m[1]] = m[2].trim() || null; continue }
+    m = line.match(/^##\s*(D\d+)\b/) // 标题行：内容取下一非空行
+    if (m) {
+      let content = null
+      for (let j = i + 1; j < lines.length; j++) {
+        const next = lines[j].trim()
+        if (next && !/^#/.test(next)) { content = next; break }
+        if (/^#/.test(next)) break // 下一个标题，无内容
+      }
+      byKey[m[1]] = content
+    }
   }
   return PRD_DIMENSIONS.map((label) => {
     const key = label.split(' ')[0]
@@ -81,26 +94,46 @@ export function parseTactical(text) {
 }
 
 /** hygiene 状态归一（三态：pass/partial/fail——fail 红=阻断，唯一红色用途）。
- * 原文关键词：阻断/fail → fail；整改/部分/待 → partial；通过/pass → pass。 */
+ * 「未通过/不通过」先判（否则 /通过/ 会匹配「未通过」误判 pass）。 */
 function normalizeHygieneStatus(raw) {
-  if (/阻断|fail|block/i.test(raw)) return 'fail'
+  if (/未通过|不通过|阻断|fail|block/i.test(raw)) return 'fail'
   if (/整改|部分|待|partial/i.test(raw)) return 'partial'
   if (/通过|pass/i.test(raw)) return 'pass'
   return 'unknown'
 }
 
+/** hygiene 表格行 → 九项：匹配用短键（key），显示用完整 label——
+ * 真实表格第一列可能写「事件契约交叉核对」（不带 +六件套完整性门禁），
+ * 精确匹配会失配。用 key↔label 映射 + 前缀包含匹配。 */
+const HYGIENE_KEY_TO_LABEL = {
+  '术语一致性': '术语一致性',
+  '事件契约': '事件契约交叉核对+六件套完整性门禁',
+  'R 回链': 'R 回链查表',
+  '命令覆盖': '命令覆盖',
+  '跨上下文': '跨上下文引用合规',
+  '冲突': '冲突标严重级',
+  '待决': '待决汇总',
+  '证据等级': '证据等级核查',
+  '单一事实': '单一事实来源核查',
+}
+
 /** 解析 hygiene 九项总表（markdown 表格行：项 | 状态）。缺项 → not-generated。 */
 export function parseHygiene(text) {
   if (typeof text !== 'string' || text.trim() === '') return null
-  const byItem = {}
+  const byKey = {}
   for (const line of text.split('\n')) {
     const m = line.match(/^\|\s*(.+?)\s*\|\s*(.+?)\s*\|/)
-    if (m) byItem[m[1]] = normalizeHygieneStatus(m[2])
+    if (m) {
+      // 表格第一列 → 短键（前缀/包含匹配——防「事件契约交叉核对」精确失配）
+      const key = Object.keys(HYGIENE_KEY_TO_LABEL).find((k) =>
+        m[1].includes(k) || k.includes(m[1].slice(0, 4)))
+      if (key) byKey[key] = normalizeHygieneStatus(m[2])
+    }
   }
-  return HYGIENE_ITEMS.map((item) => ({
-    item,
-    status: byItem[item] ?? 'not-generated',
-  }))
+  return HYGIENE_ITEMS.map((item) => {
+    const key = Object.keys(HYGIENE_KEY_TO_LABEL).find((k) => HYGIENE_KEY_TO_LABEL[k] === item)
+    return { item, status: byKey[key] ?? 'not-generated' }
+  })
 }
 
 /** 项目概览组件工厂（浏览器侧：client.js 传 ModuleLoader 的 React）。 */

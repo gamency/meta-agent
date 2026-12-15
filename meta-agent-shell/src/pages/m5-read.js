@@ -19,17 +19,17 @@ import { parseState, parseScaffold } from '../shared/m7-parse.js'
 export const VIEW_SCHEMA_VERSION = 1
 
 /** T1.2 资产（step-0 级：缺省 = bootstrap 未完成 → not-generated）。
- * T1.5 扩展三个 step-scoped 资产（详情区签名组件数据源；relPath 按 L3
- * 约定——TODO SPEC-02 核对精确文件名，fixture 项目尚未产出，组件按真实格式
- * 解析、缺件诚实降级）。 */
+ * T1.5 详情资产（路径按权威出处：PRD §8.2 版本化 PRD-vNN.md、PIPELINE
+ * tactical 每上下文一份 docs/tactical/<上下文>.md、hygiene docs 根 hygiene-report.md）。
+ * listDir: true 的资产需要 Host listDir 接口（ctx.fs.listDir 已验证存在）。 */
 const ASSETS = [
   { key: 'state', step: 0, relPath: 'docs/state.md', parse: parseState },
   { key: 'scaffold', step: 0, relPath: 'docs/scaffold-manifest.md', parse: parseScaffold },
   { key: 'config', step: 0, relPath: 'docs/bootstrap-config.json', hostParse: true },
-  // T1.5 详情区三资产（step-scoped；readAsset 读文本，详情组件自行解析）
-  { key: 'prd', step: 1, relPath: 'docs/prd/PRD.md', detail: true }, // TODO SPEC-02 核对
-  { key: 'tactical', step: 5, relPath: 'docs/tactical/tactical-design.md', detail: true }, // TODO SPEC-02 核对
-  { key: 'hygiene', step: 6, relPath: 'docs/hygiene/hygiene-report.md', detail: true }, // TODO SPEC-02 核对
+  // T1.5 详情资产
+  { key: 'prd', step: 1, relDir: 'docs/prd', listDir: true, pick: 'latest-version' }, // PRD-vNN.md 字典序最新
+  { key: 'tactical', step: 5, relDir: 'docs/tactical', listDir: true, pick: 'all-md' }, // <上下文>.md 全部
+  { key: 'hygiene', step: 6, relPath: 'docs/hygiene-report.md', detail: true }, // docs 根，无子目录
 ]
 
 /**
@@ -93,6 +93,29 @@ export async function readProjectView({ projectPath, readers, context = {} } = {
         const r = await readers.readConfig(ctx, projectPath)
         return { asset, envelope: r }
       }
+      if (asset.listDir) {
+        // T1.5 listDir 资产：列目录 → 按 pick 规则选文件 → 逐个 readAsset
+        const listing = await readers.listDir(ctx, projectPath, asset.relDir)
+        if (!listing.ok) return { asset, envelope: listing }
+        const files = listing.data.files.filter((f) => /^.+\.md$/.test(f))
+        if (asset.pick === 'latest-version') {
+          // PRD-vNN.md：字典序最新（vNN 两位无点，PRD §8.2）
+          const prdFiles = files.filter((f) => /^PRD-v\d+\.md$/.test(f)).sort()
+          const latest = prdFiles[prdFiles.length - 1]
+          if (!latest) return { asset, envelope: { ok: false, code: 'not-generated', message: `${asset.relDir}/ 无 PRD-vNN.md` } }
+          const r = await readers.readAsset(ctx, projectPath, `${asset.relDir}/${latest}`)
+          return { asset, envelope: r, meta: { picked: latest } }
+        }
+        // tactical：全部 <上下文>.md → 逐个读（多上下文聚合）
+        const contexts = []
+        const missing = []
+        for (const f of files) {
+          const r = await readers.readAsset(ctx, projectPath, `${asset.relDir}/${f}`)
+          if (r.ok) contexts.push({ name: f.replace(/\.md$/, ''), text: r.data.text })
+          else missing.push({ code: r.code, field: `${asset.relDir}/${f}`, detail: r.message ?? r.detail })
+        }
+        return { asset, envelope: { ok: contexts.length > 0, data: { contexts }, missing }, contexts }
+      }
       const r = await readers.readAsset(ctx, projectPath, asset.relPath)
       return { asset, envelope: r }
     }),
@@ -117,8 +140,15 @@ export async function readProjectView({ projectPath, readers, context = {} } = {
       const code = ['not-reached', 'skipped-optional', 'type-disabled'].includes(absentCode)
         ? absentCode
         : envelope.code
-      missing.push({ code, field: `${asset.relPath}`, detail: envelope.message ?? envelope.detail })
-      parts[asset.key] = null
+      missing.push({ code, field: asset.relPath ?? asset.relDir ?? '读取', detail: envelope.message ?? envelope.detail })
+      if (asset.detail || asset.listDir) {
+        // 详情资产失败：details[key] 设 exists:false——详情区显示「未生成」琥珀，
+        // 不是「未接线」占位（架构组 T1.5 修复轮 bug）
+        parts.details = parts.details ?? {}
+        parts.details[asset.key] = { text: '', exists: false }
+      } else {
+        parts[asset.key] = null
+      }
       continue
     }
     if (asset.hostParse) {
@@ -128,10 +158,23 @@ export async function readProjectView({ projectPath, readers, context = {} } = {
       }
       continue
     }
-    if (asset.detail) {
-      // T1.5 详情资产：存原始信封（text/exists），详情组件自行解析、缺件琥珀
+    if (asset.detail || asset.listDir) {
+      // T1.5 详情资产：prd → {text, exists}（listDir 最新版本）；tactical → {contexts}；
+      // hygiene → {text, exists}。详情组件自行解析、缺件琥珀
       parts.details = parts.details ?? {}
-      parts.details[asset.key] = { text: envelope.data.text, exists: true }
+      if (asset.key === 'tactical') {
+        parts.details.tactical = { contexts: envelope.data?.contexts ?? [] }
+        if (envelope.missing?.length) {
+          missing.push(...envelope.missing.map((m) => ({ ...m, field: m.field ?? asset.relDir })))
+        }
+      } else {
+        parts.details[asset.key] = envelope.ok
+          ? { text: envelope.data.text, exists: true }
+          : { text: '', exists: false }
+      }
+      if (!envelope.ok && asset.key !== 'tactical') {
+        missing.push({ code: envelope.code, field: asset.relPath ?? asset.relDir, detail: envelope.message ?? envelope.detail })
+      }
       continue
     }
     const parsed = asset.parse({

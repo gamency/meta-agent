@@ -97,6 +97,8 @@
 
 **列表视图模型契约（T1.3 定稿，M3 消费 `listProjects` 的返回——与单项目 `readProjectView` 两套，勿混）**：
 
+**M5 资产类型（T1.5 扩展）**：除单文件资产（readAsset）外支持 `listDir: true` 资产——Host `listDir(ctx, projectPath, relDir)`（ctx.fs.listDir 已验证存在）→ 文件名列表；按 pick 规则选文件：`latest-version`（PRD-vNN.md 字典序最新，PRD §8.2 版本化）/ `all-md`（tactical `<上下文>.md` 多文件聚合，逐上下文一行）；详情资产（prd/tactical/hygiene）路径按权威出处（PRD §8.2 / PIPELINE 阶段 5/6），**不许凭印象发明路径**。
+
 ```js
 {
   schemaVersion: 1, ok: true,

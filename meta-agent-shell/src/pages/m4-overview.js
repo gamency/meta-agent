@@ -174,7 +174,7 @@ export function createOverview(React) {
         style: { marginBottom: 12, cursor: 'pointer', background: 'none', border: 'none',
           color: 'var(--dsw-alias-primary, #247bbf)', padding: 0 },
       }, '← 返回当前步'),
-      h(DetailRouter, { step: effectiveStep, assets: data?.details ?? {} }))
+      h(DetailRouter, { step: effectiveStep, details: data?.details ?? {} }))
   }
 
   function Overview({ envelope, projectName, expandedGroup, onToggleGroup, selectedStep, onSelectNode, onOpenSession }) {

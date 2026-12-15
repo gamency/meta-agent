@@ -1,0 +1,3 @@
+{"step":"resolve_dir","ts":"2026-12-15T15:16:21.161Z","ok":true,"targetKey":"/mnt/ai-storage/Meta-Agent/docs"}
+{"step":"list_dir","ts":"2026-12-15T15:16:35.674Z","ok":true,"count":22,"sample":["00-INDEX.md","architecture","audit","backlog","ddd"]}
+{"step":"done","ts":"2026-12-15T15:16:35.674Z"}

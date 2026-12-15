@@ -12,7 +12,7 @@ import { readFileSync } from 'node:fs'
 import { fileURLToPath } from 'node:url'
 import { dirname, join } from 'node:path'
 import { readProjectView } from './m5-read.js'
-import { readAsset, readConfig } from '../host/host-read.js'
+import { readAsset, readConfig, listDir } from '../host/host-read.js'
 
 const HERE = dirname(fileURLToPath(import.meta.url))
 const FX = join(HERE, '..', 'shared', '__fixtures__')
@@ -23,14 +23,29 @@ function fakeFs(overrides = {}) {
   const read = (fullPath) => {
     const rel = fullPath.replace(/^.*?(docs\/.*)$/, '$1') // 取 docs/ 之后的相对路径
     if (overrides[rel] !== undefined) return overrides[rel]
-    // T1.5 详情资产合成内容（fixture 项目未产出——组件按真实格式解析、缺件降级测另行覆盖）
-    if (rel === 'docs/prd/PRD.md') return '| D1 目标用户 | 电力用户 |\n| D3 范围边界 | MVP |\n'
-    if (rel === 'docs/tactical/tactical-design.md') return '# 战术设计\n## 事件清单\n## 命令清单\n'
-    if (rel === 'docs/hygiene/hygiene-report.md') return '| 术语一致性 | 通过 |\n'
+    // T1.5 详情资产合成内容（fixture 项目未产出——按权威路径形态合成：
+    // PRD 版本化 PRD-vNN.md、tactical 多上下文、hygiene docs 根）
+    if (rel === 'docs/prd/PRD-v03.md') return '| D1 产品本质 | 电力交易 |\n'
+    if (rel === 'docs/tactical/读数管理.md') return '# 读数管理\n## 聚合\n## 状态机\n'
+    if (rel === 'docs/tactical/其他上下文.md') return '# 其他上下文\n## 聚合\n'
+    if (rel === 'docs/tactical/读数管理-2.md') return '# 其他上下文\n## 聚合\n'
+    if (rel === 'docs/hygiene-report.md') return '| 术语一致性 | 通过 |\n'
     return readFileSync(join(FX, rel.replace(/^docs\//, '')), 'utf8')
   }
   return {
     resolve: async (p) => ({ targetKey: p }),
+    listDir: async (target) => {
+      const rel = (target.targetKey ?? '').replace(/^.*?(docs\/.*)\/?$/, '$1')
+      if (overrides[rel] === '__MISSING_DIR__') {
+        const e = new Error('ENOENT')
+        e.code = 'FS_NOT_FOUND'
+        throw e
+      }
+      // 合成目录内容（按资产类型）
+      if (rel === 'docs/prd') return [{ name: 'PRD-v03.md' }, { name: 'PRD-v02.md' }]
+      if (rel === 'docs/tactical') return [{ name: '读数管理.md' }, { name: '其他上下文.md' }]
+      return []
+    },
     readText: async (target) => {
       const rel = (target.targetKey ?? '').replace(/^.*?(docs\/.*)$/, '$1')
       if (overrides[rel] === '__MISSING__') {
@@ -43,9 +58,9 @@ function fakeFs(overrides = {}) {
   }
 }
 
-/** 生产形态 readers（Host 读层 + 假 ctx.fs）。 */
+/** 生产形态 readers（Host 读层 + 假 ctx.fs；含 listDir）。 */
 function hostReaders(ctx) {
-  return { ctx, readAsset, readConfig }
+  return { ctx, readAsset, readConfig, listDir }
 }
 
 test('全资产可用：视图模型含 hero/groups/nodes/files/config', async () => {
@@ -66,7 +81,7 @@ test('全资产可用：视图模型含 hero/groups/nodes/files/config', async (
   assert.equal(view.data.hero.nodeStep, 0)
 })
 
-test('并行读：三资产并发调用 readers', async () => {
+test('并行读：六资产并发调用 readers（含 listDir）', async () => {
   const calls = []
   const readers = {
     readAsset: async (ctx, p, rel) => {
@@ -77,9 +92,19 @@ test('并行读：三资产并发调用 readers', async () => {
       calls.push('config')
       return { ok: true, data: { delivery: 'web' }, missing: [] }
     },
+    listDir: async (ctx, p, dir) => {
+      calls.push(`list:${dir}`)
+      if (dir === 'docs/prd') return { ok: true, data: { files: ['PRD-v02.md', 'PRD-v03.md'] } }
+      if (dir === 'docs/tactical') return { ok: true, data: { files: ['读数管理.md'] } }
+      return { ok: true, data: { files: [] } }
+    },
   }
   await readProjectView({ projectPath: '/p', readers, context: {} })
-  assert.equal(calls.length, 6) // T1.2 三资产 + T1.5 三详情资产
+  // state/scaffold/hygiene 3 readAsset + PRD（listDir+readAsset 最新）2 + tactical（listDir+readAsset）2 + config 1 = 8
+  assert.equal(calls.length, 8)
+  assert.ok(calls.includes('list:docs/prd'))
+  assert.ok(calls.includes('list:docs/tactical'))
+  assert.ok(calls.includes('docs/prd/PRD-v03.md')) // 字典序最新被选
 })
 
 test('部分失败：scaffold 缺失 → 可用 + not-generated 归因', async () => {
@@ -150,6 +175,25 @@ test('readers.readConfig 缺失 → read-failed 信封（定位到具体缺失�
   assert.equal(view.ok, false)
   assert.equal(view.code, 'read-failed')
   assert.match(view.message, /readConfig 缺失/)
+})
+
+test('listDir 资产失败：details[key] exists:false（详情区显示「未生成」非「未接线」）', async () => {
+  // PRD 目录不存在 → details.prd = {text:'', exists:false} → DetailRouter 渲染琥珀「PRD 未生成」
+  const readers = {
+    readAsset: async (ctx, p, rel) => {
+      // state.md 用真实 fixture（其余随便）
+      if (rel === 'docs/state.md') {
+        return { ok: true, data: { text: readFileSync(join(FX, 'state.md'), 'utf8') } }
+      }
+      return { ok: true, data: { text: 'x' } }
+    },
+    readConfig: async () => ({ ok: true, data: {}, missing: [] }),
+    listDir: async () => ({ ok: false, code: 'not-generated', message: 'docs/prd/ 目录不存在' }),
+  }
+  const view = await readProjectView({ projectPath: '/p', readers, context: { currentStep: 1 } })
+  assert.equal(view.ok, true) // state 可用
+  assert.deepEqual(view.data.details.prd, { text: '', exists: false }) // 关键：details 设了
+  assert.equal(view.missing.some((m) => m.field === 'docs/prd'), true) // prd 归因 field 正确（非 'undefined'）
 })
 
 test('Host readAsset：真实 fixture 读取成功', async () => {
