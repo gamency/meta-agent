@@ -119,10 +119,17 @@ test('统计带：medianCompletionTime 是耗时（PRD §7.6 效率，不是绝�
   assert.equal(statsFromProjects([{ projectState: 'completed', createdAt: null, completedAt: null }]).medianCompletionTime, null)
 })
 
-test('统计带：rejected 分类（total 对得上，不留无主数字）', () => {
+test('统计带：rejected 分类 + other 兜底（total 对得上，不留无主数字）', () => {
   const s = statsFromProjects(projects)
   assert.equal(s.rejected, 1) // p3
-  assert.equal(s.total, s.completed + s.running + s.rejected) // 3 = 1 + 1 + 1
+  assert.equal(s.other, 0)
+  assert.equal(s.total, s.completed + s.running + s.rejected + s.other) // 3 = 1+1+1+0
+  // 第四种状态（paused）→ other 兜底，total 仍对得上
+  const withPaused = [...projects, { id: 'p4', projectState: 'paused', token: null }]
+  const s2 = statsFromProjects(withPaused)
+  assert.equal(s2.other, 1)
+  assert.equal(s2.total, 4)
+  assert.equal(s2.total, s2.completed + s2.running + s2.rejected + s2.other)
 })
 
 test('nodeState 缺失 fallback state → warn 留痕（不静默降级）', () => {

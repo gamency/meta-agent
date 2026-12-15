@@ -115,7 +115,7 @@
       lastDelivered,      // 最近交付摘要（hover 预览，可 null——null 隐藏不硬凑）
     }],
     stats: {
-      total, completed, running, rejected, // rejected 分类（total 对得上，不留无主数字）
+      total, completed, running, rejected, other, // other 兜底：第四种及以上项目级状态（paused/archived/empty/未知）——total = 四项之和，契约位置已留
       medianCompletionTime, // **耗时**（completedAt − createdAt）中位数，毫秒——PRD §7.6「完成时间（效率）」是 duration 不是绝对时间戳；视图层格式化成“6.2 天”
       totalToken,           // 可 null
       pendingCount,        // 待决策收件箱计数（数据源待 T2.x，先 0/null，不发明）
@@ -402,7 +402,7 @@ agent 产 gates evidence+verdict json → 外壳 readAsset(gates/) → M7 解析
 | M1 插件入口（host apply） | `meta-agent-shell/index.js` | Host 侧开发 | T0.1 | ✅ 可运行（domain 生命周期已接） |
 | M2 slot 注册器 | `meta-agent-shell/client.js` | Client 侧开发 | T0.1 | ✅ 可运行（panellist+main 配对，空白面板） |
 | M3 项目列表视图 | `meta-agent-shell/src/pages/m3-project-list.js` | Client 侧开发 | T1.3 | ✅ 实现 + 单测（列表视图模型消费、三态+F1 区分、统计带中位数） |
-| M4 项目概览视图 | `meta-agent-shell/src/pages/m4-overview.js` | Client 侧开发 | T1.4 / T1.5 | 桩（TODO 头注） |
+| M4 项目概览视图 | `meta-agent-shell/src/pages/m4-overview.js` + `meta-agent-shell/src/shared/duration.js` | Client 侧开发 | T1.4 / T1.5 | ✅ T1.4 骨架（HERO+5 组流程条+详情区容器+面包屑+回看态；duration 工具共用） |
 | M5 数据读取编排层 | `meta-agent-shell/src/pages/m5-read.js`（Client 编排）+ `meta-agent-shell/src/host/host-read.js`（Host 读接口） | Client 侧开发 | T1.2 | ✅ 实现 + 单测（注入式 readers、并行读、视图模型、部分失败归因） |
 | M6 会话发起器 | `meta-agent-shell/src/pages/m6-session-launcher.js` | Client 侧开发 | T2.4 | 桩（TODO 头注） |
 | M7 解析层（纯函数） | `meta-agent-shell/src/shared/m7-parse.js` | 共享（解析层） | T1.1 | ✅ 实现 + 单测 13/13（真实 fixture；parseState/parseConfig/parseScaffold；PRD 组定义） |

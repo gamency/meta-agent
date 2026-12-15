@@ -24,8 +24,8 @@
 export const LIST_VIEW_SCHEMA_VERSION = 1
 
 /** 中位数（epoch ms；空/全 null → null——不用均值冒充）。
- * ISO 字符串自动转 timestamp（真实 completedAt 是 ISO——直接排序 a-b 会 NaN，
- * T1.3 修复）；非法值（Date.parse NaN）剔除。 */
+ * ISO 字符串自动转 timestamp（median 的通用能力——当前 statsFromProjects 传
+ * number，但保留以防其他调用方直接传 ISO）；非法值（Date.parse NaN）剔除。 */
 export function median(values) {
   const nums = [...values]
     .filter((x) => x != null)
@@ -60,11 +60,16 @@ export function errorText(code) {
 
 /** 项目卡数据（视图模型 → 卡片渲染模型；纯函数）。
  * badge 用 nodeState（当前节点五态）；projectState 不进卡片（统计带用）。
- * 兼容旧 state 字段时 warn 留痕——新数据漏 nodeState 应被发现，不静默降级。 */
+ * 兼容旧 state 字段时 warn 留痕（**每 id 一次**——列表渲染多项目时防刷屏）；
+ * 新数据漏 nodeState 应被发现，不静默降级。 */
+const warnedNodeStateFallback = new Set()
 export function cardFromProject(p) {
   let state = p.nodeState
   if (state === undefined && p.state !== undefined) {
-    console.warn('[meta-agent-shell] nodeState 缺失，fallback 到 state（旧字段）——生产数据应按 §3.1 契约带 nodeState')
+    if (!warnedNodeStateFallback.has(p.id)) {
+      console.warn('[meta-agent-shell] nodeState 缺失，fallback 到 state（旧字段）——生产数据应按 §3.1 契约带 nodeState')
+      warnedNodeStateFallback.add(p.id)
+    }
     state = p.state
   }
   if (state === undefined) state = 'empty'
@@ -100,6 +105,10 @@ export function statsFromProjects(projects) {
   const completed = projects.filter((p) => st(p) === 'completed').length
   const running = projects.filter((p) => st(p) === 'in_progress').length
   const rejected = projects.filter((p) => st(p) === 'rejected').length
+  // other 兜底：第四种及以上项目级状态（paused/archived/empty/未知）——
+  // total 对得上，契约位置已留（第四种状态出现时不再“差 N 去哪了”）
+  const other = projects.filter((p) =>
+    !['completed', 'in_progress', 'rejected'].includes(st(p))).length
   const tokenSum = projects.reduce((s, p) => s + (p.token ?? 0), 0)
   const anyToken = projects.some((p) => p.token != null)
   return {
@@ -107,6 +116,7 @@ export function statsFromProjects(projects) {
     completed,
     running,
     rejected,
+    other,
     medianCompletionTime: median(projects.map((p) =>
       p.completedAt != null && p.createdAt != null
         ? Date.parse(p.completedAt) - Date.parse(p.createdAt)
