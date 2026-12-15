@@ -75,13 +75,17 @@ function buildHero(groups, nodes, currentStep, config) {
  * 生产路径由 Host 侧 host-read.js 提供（§3.1），单测注入假实现。
  */
 export async function readProjectView({ projectPath, readers, context = {} } = {}) {
-  if (!readers?.readAsset || !readers?.readConfig) {
-    // 参数缺失（readers 未注入 / readConfig 缺失）——§3.1 读失败码
+  if (!readers?.readAsset || !readers?.readConfig || !readers?.listDir) {
+    // 参数缺失（readers 未注入 / readConfig 或 listDir 缺失——ASSETS 含 listDir
+    // 资产，缺失会让 listDir 分支 TypeError 被 allSettled 吞成「读取异常」→ 详情区
+    // 「未接线」占位——T1.5 终轮隐患 2 修）
     return {
       schemaVersion: VIEW_SCHEMA_VERSION, ok: false,
       code: 'read-failed',
-      message: readers?.readAsset ? 'readers.readConfig 缺失' : 'readers 未注入（生产由 Host 读接口提供）',
-      detail: 'readProjectView requires readers.readAsset + readers.readConfig',
+      message: !readers?.readAsset ? 'readers 未注入（生产由 Host 读接口提供）'
+        : !readers?.readConfig ? 'readers.readConfig 缺失'
+        : 'readers.listDir 缺失（ASSETS 含 listDir 资产）',
+      detail: 'readProjectView requires readers.readAsset + readers.readConfig + readers.listDir',
     }
   }
   const ctx = readers.ctx ?? { projectPath }
@@ -158,25 +162,28 @@ export async function readProjectView({ projectPath, readers, context = {} } = {
       }
       continue
     }
-    if (asset.detail || asset.listDir) {
-      // T1.5 详情资产：prd → {text, exists}（listDir 最新版本）；tactical → {contexts}；
-      // hygiene → {text, exists}。详情组件自行解析、缺件琥珀
-      parts.details = parts.details ?? {}
-      if (asset.key === 'tactical') {
-        parts.details.tactical = { contexts: envelope.data?.contexts ?? [] }
-        if (envelope.missing?.length) {
-          missing.push(...envelope.missing.map((m) => ({ ...m, field: m.field ?? asset.relDir })))
+      if (asset.detail || asset.listDir) {
+        // T1.5 详情资产：prd → {text, exists}（listDir 最新版本）；tactical → {contexts}；
+        // hygiene → {text, exists}。详情组件自行解析、缺件琥珀
+        parts.details = parts.details ?? {}
+        if (asset.key === 'tactical') {
+          // 形态统一：成功 {contexts:[...]}，失败 {contexts:[]}——DetailRouter 读 contexts
+          parts.details.tactical = envelope.ok
+            ? { contexts: envelope.data?.contexts ?? [] }
+            : { contexts: [] }
+          if (envelope.ok && envelope.missing?.length) {
+            missing.push(...envelope.missing.map((m) => ({ ...m, field: m.field ?? asset.relDir })))
+          }
+        } else {
+          parts.details[asset.key] = envelope.ok
+            ? { text: envelope.data.text, exists: true }
+            : { text: '', exists: false }
         }
-      } else {
-        parts.details[asset.key] = envelope.ok
-          ? { text: envelope.data.text, exists: true }
-          : { text: '', exists: false }
+        if (!envelope.ok && asset.key !== 'tactical') {
+          missing.push({ code: envelope.code, field: asset.relPath ?? asset.relDir, detail: envelope.message ?? envelope.detail })
+        }
+        continue
       }
-      if (!envelope.ok && asset.key !== 'tactical') {
-        missing.push({ code: envelope.code, field: asset.relPath ?? asset.relDir, detail: envelope.message ?? envelope.detail })
-      }
-      continue
-    }
     const parsed = asset.parse({
       text: envelope.data.text,
       exists: true,

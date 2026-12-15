@@ -169,7 +169,10 @@ test('readers 未注入 → 读失败信封（read-failed，不借写码）', as
 test('readers.readConfig 缺失 → read-failed 信封（定位到具体缺失）', async () => {
   const view = await readProjectView({
     projectPath: '/p',
-    readers: { readAsset: async () => ({ ok: true, data: { text: '' } }) },
+    readers: {
+      readAsset: async () => ({ ok: true, data: { text: '' } }),
+      listDir: async () => ({ ok: true, data: { files: [] } }),
+    },
     context: {},
   })
   assert.equal(view.ok, false)
@@ -194,6 +197,17 @@ test('listDir 资产失败：details[key] exists:false（详情区显示「未�
   assert.equal(view.ok, true) // state 可用
   assert.deepEqual(view.data.details.prd, { text: '', exists: false }) // 关键：details 设了
   assert.equal(view.missing.some((m) => m.field === 'docs/prd'), true) // prd 归因 field 正确（非 'undefined'）
+})
+
+test('readers.listDir 缺失 → read-failed 信封（定位到具体缺失——T1.5 终轮隐患 2）', async () => {
+  const view = await readProjectView({
+    projectPath: '/p',
+    readers: { readAsset: async () => ({ ok: true, data: { text: '' } }), readConfig: async () => ({ ok: true, data: {}, missing: [] }) },
+    context: {},
+  })
+  assert.equal(view.ok, false)
+  assert.equal(view.code, 'read-failed')
+  assert.match(view.message, /readers\.listDir 缺失/)
 })
 
 test('Host readAsset：真实 fixture 读取成功', async () => {

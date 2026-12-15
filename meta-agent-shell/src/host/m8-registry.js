@@ -1,40 +1,86 @@
 /**
- * M8 注册表服务（Host 侧）——落地文件。
- * 批次：T2.1。依赖：ctx.storageDomain（S2 结论）。
+ * M8 注册表服务（Host 侧）——T2.1 实现。
  *
- * 职责（技术设计文档 §2）：读写 meta_agent domain 的 registry 表（append-only）。
- * 接口（§3.2）：appendRegistry(record) / readRegistry()。
+ * 契约（技术设计文档 §3.2/§3.5，T2.1）：
+ * - registry 表 zod record schema（§3.5）：{id, ts, path, name, state_ref}；
+ * - **appendRegistry 必须 schema.parse(record) 前置再 put**——S2 实证
+ *   domain 写时不拦坏记录（put 成功落盘、下次 open invalid-record 炸 → 整个
+ *   domain 打不开 → F1），写时拦截由 M8 自己做；
+ * - **写失败返回归因信封**（{ok:false, code, message}），不抛到 apply——
+ *   运行时 fail-loud 走接口归因（激活时 fail-loud 走 apply rejection 的收窄应用）；
+ * - 重复 key 拒绝（duplicate-key 归因码，§3.1 写归因枚举）；
+ * - readRegistry：全量记录，句柄经 getDomainHandle()（未 open 同步抛错）；
+ * - close 语义：h.close() 后 get 抛 DomainError('closed')；卸载时 facility 自动 closeAll。
  *
- * TODO(T2.1)：zod record schema（§3.5）；appendRegistry/readRegistry 实现；
- * 重复 key 拒绝；close 后 get 抛 DomainError('closed')。
- * 句柄取用：M1（index.js）apply 内 open，经 getDomainHandle() 取（fail-loud 在 M1）。
- *
- * 为什么 appendRegistry 必须前置 schema.parse（S2 实证推论）：
- *   domain 写入阶段不拦截坏记录（put 成功落盘）→ 坏记录静默进 registry
- *   → 下次外壳启动 domain.open 时 invalid-record fail loud
- *   → 整个 meta_agent domain 打不开 → 项目列表读不到 → F1 触发。
- *   所以写时拦截必须由 M8 自己做，依赖 domain 写时拒绝 = 把 F1 延迟到下次启动。
+ * 归因码（§3.1 写侧）：schema-rejected / duplicate-key / write-failed /
+ * domain-closed / sandbox-denied。
  */
-export const registryRecordSchema = {
-  // 批次 0：duck-typed schema（parse 语义等价，S2 已实证 open 阶段校验可用）。
-  // TODO(T2.1)：换 zod（package.json 已声明 peerDep），schema 定稿 §3.5。
-  parse(v) {
-    if (v === null || typeof v !== 'object') {
-      throw new Error('registry record must be an object')
-    }
-    for (const k of ['id', 'ts', 'path', 'name', 'state_ref']) {
-      if (typeof v[k] !== 'string') throw new Error(`registry record.${k} must be string`)
-    }
-    return v
-  },
+import { registryRecordSchema } from '../shared/registry-schema.js'
+import { getDomainHandle } from '../../index.js'
+
+/** 写归因信封（§3.1 写侧码）。 */
+function writeFailure(code, message, detail) {
+  return { ok: false, code, message, detail: detail ?? message }
 }
 
-/** TODO(T2.1)：appendRegistry(record)——table('registry').put(key, record)，append-only。 */
-export async function appendRegistry() {
-  throw new Error('M8 appendRegistry: 桩未实现（T2.1）')
+/**
+ * appendRegistry：登记一个项目（append-only；重复 key 拒绝）。
+ * @param record {id, ts, path, name, state_ref}
+ * @param handleOverride 测试注入（生产省略——走 getDomainHandle()）
+ * @returns 成功 {ok:true, data:{key}}；失败归因信封（不抛）
+ */
+export async function appendRegistry(record, handleOverride) {
+  // 1. 写前校验（必做——domain 写时不拦坏记录）
+  let parsed
+  try {
+    parsed = registryRecordSchema.parse(record)
+  } catch (e) {
+    return writeFailure('schema-rejected', `登记被拒：${String(e?.message ?? e).slice(0, 120)}`)
+  }
+  // 2. 句柄（未 open → domain-closed 归因，不抛裸错）
+  let handle
+  try {
+    handle = handleOverride ?? await getDomainHandle()
+  } catch {
+    return writeFailure('domain-closed', 'meta_agent domain 未打开（apply 未运行或已卸载）')
+  }
+  // 3. 重复 key 拒绝（append-only 语义）
+  let existing
+  try {
+    existing = handle.table('registry').get(parsed.id)
+  } catch (e) {
+    return writeFailure('domain-closed', `句柄不可用：${String(e?.message ?? e).slice(0, 80)}`)
+  }
+  if (existing !== undefined) {
+    return writeFailure('duplicate-key', `项目已登记：${parsed.id}`)
+  }
+  // 4. put（写时拦截已前置——这里 put 不再做 schema 校验）
+  try {
+    await handle.table('registry').put(parsed.id, parsed)
+    return { ok: true, data: { key: parsed.id } }
+  } catch (e) {
+    return writeFailure('write-failed', `登记写入失败：${String(e?.message ?? e).slice(0, 120)}`)
+  }
 }
 
-/** TODO(T2.1)：readRegistry()——registry 表全量；失败返回空列表 + 归因（F1）。 */
-export async function readRegistry() {
-  throw new Error('M8 readRegistry: 桩未实现（T2.1）')
+/**
+ * readRegistry：registry 表全量记录。
+ * @param handleOverride 测试注入（生产省略）
+ * @returns {ok:true, data: records[]}；句柄不可用 → domain-closed 信封（不抛）。
+ */
+export async function readRegistry(handleOverride) {
+  let handle
+  try {
+    handle = handleOverride ?? await getDomainHandle()
+  } catch {
+    return writeFailure('domain-closed', 'meta_agent domain 未打开（apply 未运行或已卸载）')
+  }
+  try {
+    const table = handle.table('registry')
+    const records = []
+    for (const key of table.keys()) records.push(table.get(key))
+    return { ok: true, data: records }
+  } catch (e) {
+    return writeFailure('domain-closed', `注册表读取失败：${String(e?.message ?? e).slice(0, 120)}`)
+  }
 }

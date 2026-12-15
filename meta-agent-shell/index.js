@@ -16,17 +16,7 @@
  * - 句柄经 getDomainHandle() 取用（模块级）；重装实验实证模块级状态刷新
  *   （apply 计数 1→2，第二次 open 拿到新句柄，无已 close 残留）。
  */
-import { defineDomain, domainTable } from '@deepseek-ai/dsh-storage-domain'
-import { registryRecordSchema } from './src/host/m8-registry.js'
-
-/** meta_agent domain spec（M8 注册表服务的存储底座，§3.5）。 */
-export const metaAgentSpec = defineDomain({
-  name: 'meta_agent',
-  version: 1,
-  tables: {
-    registry: domainTable(registryRecordSchema),
-  },
-})
+import { metaAgentSpec } from './src/shared/registry-schema.js'
 
 /** 当前 domain 句柄 promise（apply 运行后非空；M8 经 getDomainHandle() 取用）。 */
 let handlePromise = null

@@ -124,9 +124,10 @@ export function parseHygiene(text) {
   for (const line of text.split('\n')) {
     const m = line.match(/^\|\s*(.+?)\s*\|\s*(.+?)\s*\|/)
     if (m) {
-      // 表格第一列 → 短键（前缀/包含匹配——防「事件契约交叉核对」精确失配）
+      // 表格第一列 → 短键（前缀/包含匹配——防「事件契约交叉核对」精确失配；
+      // slice 兜底只对 ≥2 字符生效——防单字符误匹配，T1.5 终轮隐患 3）
       const key = Object.keys(HYGIENE_KEY_TO_LABEL).find((k) =>
-        m[1].includes(k) || k.includes(m[1].slice(0, 4)))
+        m[1].includes(k) || (m[1].length >= 2 && k.includes(m[1].slice(0, 4))))
       if (key) byKey[key] = normalizeHygieneStatus(m[2])
     }
   }

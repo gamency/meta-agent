@@ -290,10 +290,14 @@ const registryRecord = z.object({
 ```
 用户填表 → M6 收集配置 → M10 createProjectSession：
   sessionController.create({cwd}) → resolveAgent → followup(结构化配置块) → sessions.flush
-→ 会话内 agent 执行 bootstrap（写 scaffold/state/bootstrap-config）
+→ 会话内 agent 执行 bootstrap（写 scaffold/state/**bootstrap-config**——**初始写入方=agent**，
+  2026-12-16 澄清：PRD §9「外壳可写 bootstrap 配置」指**修正**（覆盖式更新，初始写入是 agent——
+  与 §5.1 数据流一致，防双写冲突）
 → 外壳侧检测到项目创建成功（state.md 出现）→ M8 appendRegistry
 → M3 项目列表刷新 → 项目卡出现
 ```
+
+**bootstrap-config 写入方澄清（批次 2 开工前定）**：初始写入 = **会话内 agent**（bootstrap 写 scaffold/state/config 三件）；**M9 writeConfig 只写「修正」**（bootstrap 后用户改配置的覆盖式更新）——PRD §9「外壳可写 bootstrap 配置」按此口径理解为修正写，不与 agent 初始写双写冲突。M9 读（readConfig，T1.2 已实现）+ 修正写（writeConfig，T2.2）。
 
 ### 5.2 新建 Takeover 项目
 
@@ -408,7 +412,7 @@ agent 产 gates evidence+verdict json → 外壳 readAsset(gates/) → M7 解析
 | M5 数据读取编排层 | `meta-agent-shell/src/pages/m5-read.js`（Client 编排）+ `meta-agent-shell/src/host/host-read.js`（Host 读接口） | Client 侧开发 | T1.2 | ✅ 实现 + 单测（注入式 readers、并行读、视图模型、部分失败归因） |
 | M6 会话发起器 | `meta-agent-shell/src/pages/m6-session-launcher.js` | Client 侧开发 | T2.4 | 桩（TODO 头注） |
 | M7 解析层（纯函数） | `meta-agent-shell/src/shared/m7-parse.js` | 共享（解析层） | T1.1 | ✅ 实现 + 单测 13/13（真实 fixture；parseState/parseConfig/parseScaffold；PRD 组定义） |
-| M8 注册表服务 | `meta-agent-shell/src/host/m8-registry.js` | Host 侧开发 | T2.1 | 桩（schema 已备，duck-typed） |
+| M8 注册表服务 | `meta-agent-shell/src/host/m8-registry.js`（+ `src/shared/registry-schema.js` 打破循环依赖） | Host 侧开发 | T2.1 | ✅ 实现 + 单测（schema.parse 前置、重复 key 拒绝、写失败归因信封不抛） |
 | M9 配置服务 | `meta-agent-shell/src/host/m9-config.js` | Host 侧开发 | T2.2 | 桩（TODO 头注） |
 | M10 会话创建服务 | `meta-agent-shell/src/host/m10-sessions.js` | Host 侧开发 | T2.3 | 桩（TODO 头注） |
 | M11 审计只读消费 | `meta-agent-shell/src/pages/m11-audit.js` | Client 侧开发 | T3.1 | 桩（TODO 头注） |
