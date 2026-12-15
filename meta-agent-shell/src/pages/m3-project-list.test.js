@@ -106,15 +106,42 @@ test('median：ISO 字符串不 NaN（T1.3 阻塞修复）', () => {
   assert.equal(m, Date.parse('2026-11-01T00:00:00Z')) // 中位数 = 11 月
 })
 
-test('统计带：ISO completedAt → medianCompletionTime 是 epoch ms（不是 NaN）', () => {
-  const withIso = [
-    { projectState: 'completed', completedAt: '2026-10-01T00:00:00Z', token: null },
-    { projectState: 'completed', completedAt: '2026-12-01T00:00:00Z', token: null },
-    { projectState: 'completed', completedAt: '2026-11-01T00:00:00Z', token: null },
+test('统计带：medianCompletionTime 是耗时（PRD §7.6 效率，不是绝对时间戳）', () => {
+  // createdAt 相同、completedAt 差 2 天/4 天 → 中位数 3 天（毫秒）
+  const DAY = 24 * 60 * 60 * 1000
+  const two = [
+    { projectState: 'completed', createdAt: '2026-12-01T00:00:00Z', completedAt: '2026-12-03T00:00:00Z', token: null },
+    { projectState: 'completed', createdAt: '2026-12-01T00:00:00Z', completedAt: '2026-12-05T00:00:00Z', token: null },
   ]
-  const s = statsFromProjects(withIso)
-  assert.equal(Number.isNaN(s.medianCompletionTime), false)
-  assert.equal(s.medianCompletionTime, Date.parse('2026-11-01T00:00:00Z'))
+  const s = statsFromProjects(two)
+  assert.equal(s.medianCompletionTime, 3 * DAY) // 耗时 3 天，不是日期
+  // 缺 createdAt/completedAt → null（无数据不假装）
+  assert.equal(statsFromProjects([{ projectState: 'completed', createdAt: null, completedAt: null }]).medianCompletionTime, null)
+})
+
+test('统计带：rejected 分类（total 对得上，不留无主数字）', () => {
+  const s = statsFromProjects(projects)
+  assert.equal(s.rejected, 1) // p3
+  assert.equal(s.total, s.completed + s.running + s.rejected) // 3 = 1 + 1 + 1
+})
+
+test('nodeState 缺失 fallback state → warn 留痕（不静默降级）', () => {
+  const origWarn = console.warn
+  const warnings = []
+  console.warn = (msg) => warnings.push(msg)
+  try {
+    const c = cardFromProject({ id: 'x', name: 'y', path: '/z', state: 'in_progress' })
+    assert.equal(c.badge.state, 'in_progress') // fallback 生效
+    assert.equal(warnings.length, 1)
+    assert.match(warnings[0], /nodeState 缺失/)
+  } finally {
+    console.warn = origWarn
+  }
+  // 新数据 nodeState 在位 → 不 warn
+  console.warn = (msg) => warnings.push(msg)
+  cardFromProject(projects[0])
+  console.warn = origWarn
+  assert.equal(warnings.length, 1)
 })
 
 test('median：数字 / 偶数 case / 空 / 全 null', () => {
@@ -130,10 +157,12 @@ test('统计带：totalToken 全 null → null，有值求和', () => {
   assert.equal(statsFromProjects([{ token: 100 }, { token: null }, { token: 200 }]).totalToken, 300)
 })
 
-/** fake React：记录所有 h(type, props, ...children) 调用（组件渲染测试）。 */
+/** fake React：模拟组件机制——h(FunctionComponent, props) 执行组件体
+ * （记录嵌套 h 调用），h('div', ...) 记录调用（组件渲染测试）。 */
 function fakeReact() {
   const calls = []
   const h = (type, props, ...children) => {
+    if (typeof type === 'function') return type(props ?? {}, ...children) // 渲染函数组件
     calls.push({ type, props: props ?? {}, children: children.flat() })
     return { type, props, children }
   }

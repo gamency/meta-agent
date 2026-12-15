@@ -111,12 +111,12 @@
       progress: { done, total }, // 迷你进度条：完成/适用（not-applicable 不计入，口径同 M7 aggregateGroup，M3 不重算）
       token,              // Token 总耗（可 null——无数据 ≠ 0）
       createdAt,          // 登记时间（注册表 ts）
-      completedAt,        // 完成时间 ISO 字符串（可 null——统计带中位数原料；median 自动转 epoch ms）
+      completedAt,        // 完成时间 ISO 字符串（可 null——统计带**耗时**原料：medianCompletionTime = completedAt − createdAt 中位数）
       lastDelivered,      // 最近交付摘要（hover 预览，可 null——null 隐藏不硬凑）
     }],
     stats: {
-      total, completed, running,
-      medianCompletionTime, // 完成时间中位数（可 null——无完成数据）
+      total, completed, running, rejected, // rejected 分类（total 对得上，不留无主数字）
+      medianCompletionTime, // **耗时**（completedAt − createdAt）中位数，毫秒——PRD §7.6「完成时间（效率）」是 duration 不是绝对时间戳；视图层格式化成“6.2 天”
       totalToken,           // 可 null
       pendingCount,        // 待决策收件箱计数（数据源待 T2.x，先 0/null，不发明）
     },
