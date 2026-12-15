@@ -95,6 +95,37 @@
 
 ### 3.1 Host 读接口（M5 → Host）
 
+**列表视图模型契约（T1.3 定稿，M3 消费 `listProjects` 的返回——与单项目 `readProjectView` 两套，勿混）**：
+
+```js
+{
+  schemaVersion: 1, ok: true,
+  data: {
+    projects: [{
+      id, name, path,
+      currentStep,        // 当前步（该项目 state.md 解析）
+      nodeTitle,          // 当前节点名（"Bootstrap" / "战术 DDD"…）
+      state,              // 'in_progress' | 'completed' | 'rejected' | 'empty'
+      groupState,         // 组级五态（卡片状态点）
+      progress: { done, total }, // 迷你进度条：完成/适用（not-applicable 不计入，口径同 M7 aggregateGroup，M3 不重算）
+      token,              // Token 总耗（可 null——无数据 ≠ 0）
+      createdAt,          // 登记时间（注册表 ts）
+      completedAt,        // 完成时间（可 null——统计带中位数原料）
+      lastDelivered,      // 最近交付摘要（hover 预览，可 null——null 隐藏不硬凑）
+    }],
+    stats: {
+      total, completed, running,
+      medianCompletionTime, // 完成时间中位数（可 null——无完成数据）
+      totalToken,           // 可 null
+      pendingCount,        // 待决策收件箱计数（数据源待 T2.x，先 0/null，不发明）
+    },
+  },
+  missing: []
+}
+```
+
+**列表三态语义（T1.3 硬要求）**：加载态（pending → 骨架屏非转圈）/ 空态（`projects.length===0` 且 ok:true 且无 missing → 大引导 onboarding）/ 错误态（ok:false → 按 code 人话 + 重试，**F1 registry-unavailable ≠ 空态——「没有项目」与「读不到注册表」视觉必须不同**）/ 部分失败（ok:true 有 missing → 可用项目正常渲染 + 顶部归因条；**partial 优先于 empty**——projects 空但有 missing 时归因必须可见，藏进空态会隐藏失败）。Token 无数据显示 `—` 不显示 0（PRD §9 诚实口径）。
+
 **统一返回信封（所有 Host 接口，M5/M3/M4 消费）**：成功 `{ ok: true, data }`；失败 `{ ok: false, code, message, detail? }`——code 是稳定归因码（视图层按 code 渲染，不解析 message），detail 可选携带原始片段（如解析失败的 state.md 片段）。M5 拿到信封直接透传归因，不自行发明字符串。
 
 **归因 code 总表（视图层唯一认这张表，不分接口认）**：
@@ -369,7 +400,7 @@ agent 产 gates evidence+verdict json → 外壳 readAsset(gates/) → M7 解析
 |---|---|---|---|---|
 | M1 插件入口（host apply） | `meta-agent-shell/index.js` | Host 侧开发 | T0.1 | ✅ 可运行（domain 生命周期已接） |
 | M2 slot 注册器 | `meta-agent-shell/client.js` | Client 侧开发 | T0.1 | ✅ 可运行（panellist+main 配对，空白面板） |
-| M3 项目列表视图 | `meta-agent-shell/src/pages/m3-project-list.js` | Client 侧开发 | T1.3 | 桩（TODO 头注） |
+| M3 项目列表视图 | `meta-agent-shell/src/pages/m3-project-list.js` | Client 侧开发 | T1.3 | ✅ 实现 + 单测（列表视图模型消费、三态+F1 区分、统计带中位数） |
 | M4 项目概览视图 | `meta-agent-shell/src/pages/m4-overview.js` | Client 侧开发 | T1.4 / T1.5 | 桩（TODO 头注） |
 | M5 数据读取编排层 | `meta-agent-shell/src/pages/m5-read.js`（Client 编排）+ `meta-agent-shell/src/host/host-read.js`（Host 读接口） | Client 侧开发 | T1.2 | ✅ 实现 + 单测（注入式 readers、并行读、视图模型、部分失败归因） |
 | M6 会话发起器 | `meta-agent-shell/src/pages/m6-session-launcher.js` | Client 侧开发 | T2.4 | 桩（TODO 头注） |
