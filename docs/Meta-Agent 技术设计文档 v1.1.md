@@ -234,7 +234,7 @@ parseScaffold({ text, exists, context }) → { schemaVersion, ok, data, missing 
 | `parseConfig(json)` | text + exists + context | 配置对象 + 字段缺失归因 |
 | `parseScaffold(md)` | text + exists + context | 文件清单 |
 
-**parseConfig key 名契约（定稿）**：SPEC-02 §一只写中文描述未定义 JSON key——**key 名以本节为准**：`schema`（配置块 schema 标识，如 `meta-agent-config/1`）/ `delivery`（交付类型）/ `complexity`（复杂度初值）/ `memory` / `skills` / `constitution`（宪法，含 `redlines` 别名兼容）/ `pipeline`（四组件开关）为**必填**（缺失进 `field-missing` missing）；`intake`（接手标记，T2.3 用）/ `docPath`（项目文档位置，T2.3 用）为**条件字段**（Fresh 项目缺省 null，不进 missing；Takeover 项目由 M10 写入）。M9 写 config 与 M7 读 config 共用此表，key 变更先改本节。
+**parseConfig key 名契约（定稿）**：SPEC-02 §一只写中文描述未定义 JSON key——**key 名以本节为准**：`schema`（配置块 schema 标识，如 `meta-agent-config/1`）/ `delivery`（交付类型）/ `complexity`（复杂度初值）/ `memory` / `skills` / `constitution`（宪法，含 `redlines` 别名兼容）/ `pipeline`（四组件开关）为**必填**（缺失进 `field-missing` missing）；`intake`（接手标记，T2.3 用）/ `docPath`（项目文档位置，T2.3 用）/ `methodologyVersion`（方法论版本快照，bootstrap 阶段写入——T1.4 暴露的生产路径缺口：buildHero 读它但 parseConfig 没提取则永远 null）为**条件字段**（Fresh 项目缺省 null，不进 missing；Takeover 项目由 M10 写入）。M9 写 config 与 M7 读 config 共用此表，key 变更先改本节。
 
 **统一约定**：
 - 所有解析返回带 `missing: []`，六类归因按上表分层判；
@@ -402,7 +402,7 @@ agent 产 gates evidence+verdict json → 外壳 readAsset(gates/) → M7 解析
 | M1 插件入口（host apply） | `meta-agent-shell/index.js` | Host 侧开发 | T0.1 | ✅ 可运行（domain 生命周期已接） |
 | M2 slot 注册器 | `meta-agent-shell/client.js` | Client 侧开发 | T0.1 | ✅ 可运行（panellist+main 配对，空白面板） |
 | M3 项目列表视图 | `meta-agent-shell/src/pages/m3-project-list.js` | Client 侧开发 | T1.3 | ✅ 实现 + 单测（列表视图模型消费、三态+F1 区分、统计带中位数） |
-| M4 项目概览视图 | `meta-agent-shell/src/pages/m4-overview.js` + `meta-agent-shell/src/shared/duration.js` | Client 侧开发 | T1.4 / T1.5 | ✅ T1.4 骨架（HERO+5 组流程条+详情区容器+面包屑+回看态；duration 工具共用） |
+| M4 项目概览视图 | `meta-agent-shell/src/pages/m4-overview.js`（概览骨架）+ `meta-agent-shell/src/pages/m4-detail.js`（详情区三签名组件）+ `meta-agent-shell/src/shared/duration.js` | Client 侧开发 | T1.4 / T1.5 | ✅ T1.4 骨架（HERO+5 组流程条+详情区容器+面包屑+回看态）+ T1.5 三签名组件（PRD D1-D11 网格/战术六件套/hygiene 七项总表，缺件琥珀） |
 | M5 数据读取编排层 | `meta-agent-shell/src/pages/m5-read.js`（Client 编排）+ `meta-agent-shell/src/host/host-read.js`（Host 读接口） | Client 侧开发 | T1.2 | ✅ 实现 + 单测（注入式 readers、并行读、视图模型、部分失败归因） |
 | M6 会话发起器 | `meta-agent-shell/src/pages/m6-session-launcher.js` | Client 侧开发 | T2.4 | 桩（TODO 头注） |
 | M7 解析层（纯函数） | `meta-agent-shell/src/shared/m7-parse.js` | 共享（解析层） | T1.1 | ✅ 实现 + 单测 13/13（真实 fixture；parseState/parseConfig/parseScaffold；PRD 组定义） |

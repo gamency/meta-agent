@@ -18,12 +18,18 @@ import { parseState, parseScaffold } from '../shared/m7-parse.js'
 
 export const VIEW_SCHEMA_VERSION = 1
 
-/** T1.2 资产（均为 step-0 级：缺省 = bootstrap 未完成 → not-generated）。
- * step 字段为 step-scoped 资产（decisions/memory，第二批）预留。 */
+/** T1.2 资产（step-0 级：缺省 = bootstrap 未完成 → not-generated）。
+ * T1.5 扩展三个 step-scoped 资产（详情区签名组件数据源；relPath 按 L3
+ * 约定——TODO SPEC-02 核对精确文件名，fixture 项目尚未产出，组件按真实格式
+ * 解析、缺件诚实降级）。 */
 const ASSETS = [
   { key: 'state', step: 0, relPath: 'docs/state.md', parse: parseState },
   { key: 'scaffold', step: 0, relPath: 'docs/scaffold-manifest.md', parse: parseScaffold },
   { key: 'config', step: 0, relPath: 'docs/bootstrap-config.json', hostParse: true },
+  // T1.5 详情区三资产（step-scoped；readAsset 读文本，详情组件自行解析）
+  { key: 'prd', step: 1, relPath: 'docs/prd/PRD.md', detail: true }, // TODO SPEC-02 核对
+  { key: 'tactical', step: 5, relPath: 'docs/tactical/tactical-design.md', detail: true }, // TODO SPEC-02 核对
+  { key: 'hygiene', step: 6, relPath: 'docs/hygiene/hygiene-report.md', detail: true }, // TODO SPEC-02 核对
 ]
 
 /**
@@ -122,6 +128,12 @@ export async function readProjectView({ projectPath, readers, context = {} } = {
       }
       continue
     }
+    if (asset.detail) {
+      // T1.5 详情资产：存原始信封（text/exists），详情组件自行解析、缺件琥珀
+      parts.details = parts.details ?? {}
+      parts.details[asset.key] = { text: envelope.data.text, exists: true }
+      continue
+    }
     const parsed = asset.parse({
       text: envelope.data.text,
       exists: true,
@@ -159,6 +171,7 @@ export async function readProjectView({ projectPath, readers, context = {} } = {
       nodes: state.nodes,
       files: parts.scaffold ?? null,
       config: parts.config ?? null,
+      details: parts.details ?? {}, // T1.5 详情资产（prd/tactical/hygiene 原始信封）
     },
     missing,
   }

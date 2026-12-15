@@ -130,8 +130,8 @@ test('组件渲染（fakeReact）：HERO 字段 + 5 组 + 默认展示当前步�
   // 5 组都在
   assert.match(texts, /准备/)
   assert.match(texts, /开发交付/)
-  // 默认展示当前步详情（PRD §7.1——不是「选择节点查看详情」）
-  assert.match(texts, /步骤 5 · 战术 DDD · in_progress/)
+  // 默认展示当前步详情（PRD §7.1——走 DetailRouter，fixture 无详情资产 → 占位）
+  assert.match(texts, /步骤 5 的详情组件未接线/)
   assert.doesNotMatch(texts, /选择节点查看详情/)
 })
 
@@ -166,7 +166,7 @@ test('组件渲染（fakeReact）：回看态「← 返回当前步」出现', (
   Overview({ envelope, projectName: 'meter-app', selectedStep: 3 })
   const texts = JSON.stringify(calls)
   assert.match(texts, /← 返回当前步/)
-  assert.match(texts, /步骤 3 · 事件风暴 · completed/)
+  assert.match(texts, /步骤 3 的详情组件未接线/)
 })
 
 test('组件渲染（fakeReact）：错误态按 code 渲染', () => {

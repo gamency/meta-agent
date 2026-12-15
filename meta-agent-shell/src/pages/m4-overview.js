@@ -18,6 +18,7 @@
  * 纯函数（groupBar / nodeRow / heroFrom / overviewState / isReviewing）导出供单测；
  * React 组件经 `createOverview(React)` 工厂注入（闭包持有 React）。
  */
+import { createDetails } from './m4-detail.js'
 export const OVERVIEW_VIEW_SCHEMA_VERSION = 1
 
 /** 概览三态 + 部分失败（同构 T1.3 listViewState）。 */
@@ -74,6 +75,7 @@ export function isReviewing(data, selectedStep) {
 export function createOverview(React) {
   if (!React?.createElement) throw new Error('createOverview requires React.createElement')
   const h = React.createElement
+  const DetailRouter = createDetails(React) // T1.5 详情区签名组件路由
 
   function Breadcrumb({ projectName }) {
     return h('div', {
@@ -139,13 +141,14 @@ export function createOverview(React) {
           key: n.step,
           node: n,
           isCurrent: n.step === currentStep,
-          reviewing: n.step !== currentStep,
           onSelect: () => onSelectNode(n.step),
         }))))
   }
 
-  /** 子节点行（五态 + 不适用原因悬停 + 当前高亮 + 回看标记）。 */
-  function NodeRow({ node, isCurrent, reviewing, onSelect }) {
+  /** 子节点行（五态 + 不适用原因悬停 + 当前高亮）。
+   * 「回看」不是节点属性——回看态由详情区顶部「← 返回当前步」表达
+   * （UI v2.1 §二），节点行不重复标记（否则未来未开始节点也标回看，视觉噪音）。 */
+  function NodeRow({ node, isCurrent, onSelect }) {
     const reason = node.notApplicableReason
       ? `（${node.notApplicableReason}）` : ''
     return h('div', {
@@ -153,20 +156,17 @@ export function createOverview(React) {
       style: {
         padding: '6px 10px', margin: '2px 0', borderRadius: 6, cursor: 'pointer',
         borderLeft: isCurrent ? '3px solid var(--dsw-alias-primary, #247bbf)' : '3px solid transparent',
-        background: reviewing ? '#fffbe6' : 'transparent',
       },
     },
-      h('span', null, `步骤 ${node.step} · ${node.title} · ${node.fiveState}${reason}`),
-      reviewing && h('span', { style: { fontSize: 11, color: '#888', marginLeft: 8 } }, '回看'))
+      h('span', null, `步骤 ${node.step} · ${node.title} · ${node.fiveState}${reason}`))
   }
 
-  /** 详情区容器（T1.5 填三个签名组件内容；回看态顶部「← 返回当前步」）。
-   * **默认展示 currentStep**（PRD §7.1）——selectedStep 未传时用 hero.nodeStep。 */
+  /** 详情区容器（T1.5：DetailRouter 按当前步选签名组件；回看态顶部
+   * 「← 返回当前步」）。**默认展示 currentStep**（PRD §7.1）。 */
   function DetailArea({ data, selectedStep }) {
     const currentStep = data?.hero?.nodeStep
     const effectiveStep = selectedStep ?? currentStep
     const reviewing = effectiveStep != null && effectiveStep !== currentStep
-    const node = (data?.nodes ?? []).find((n) => n.step === effectiveStep)
     return h('div', { style: { margin: '8px 12px', padding: 16, borderRadius: 12,
       border: '1px solid var(--dsw-alias-border, #ddd)' } },
       reviewing && h('button', {
@@ -174,14 +174,7 @@ export function createOverview(React) {
         style: { marginBottom: 12, cursor: 'pointer', background: 'none', border: 'none',
           color: 'var(--dsw-alias-primary, #247bbf)', padding: 0 },
       }, '← 返回当前步'),
-      node
-        ? h('div', null, [
-            h('div', { style: { fontSize: 16, fontWeight: 600 } },
-              `步骤 ${node.step} · ${node.title} · ${node.fiveState}`),
-            h('div', { style: { fontSize: 13, color: '#888', marginTop: 8 } },
-              '详情区内容（T1.5：PRD/战术/hygiene 三个签名组件）'),
-          ])
-        : h('div', { style: { color: '#888' } }, '选择节点查看详情'))
+      h(DetailRouter, { step: effectiveStep, assets: data?.details ?? {} }))
   }
 
   function Overview({ envelope, projectName, expandedGroup, onToggleGroup, selectedStep, onSelectNode, onOpenSession }) {

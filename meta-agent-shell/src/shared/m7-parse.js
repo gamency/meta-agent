@@ -224,6 +224,9 @@ export function parseConfig({ text, exists, context = {} } = {}) {
     // 接手标记与文档位置（T2.3 用；Fresh 项目缺省 null，非必填——不强制 field-missing）
     intake: cfg.intake ?? null,
     docPath: cfg.docPath ?? null,
+    // 方法论版本快照（T1.4 暴露的生产路径缺口：buildHero 读它但 parseConfig
+    // 没提取 → 生产永远 null。bootstrap 阶段写入，非必填——缺省 null 不进 missing）
+    methodologyVersion: cfg.methodologyVersion ?? null,
     raw: cfg,
   }
   return ok(data, missing)

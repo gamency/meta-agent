@@ -23,6 +23,10 @@ function fakeFs(overrides = {}) {
   const read = (fullPath) => {
     const rel = fullPath.replace(/^.*?(docs\/.*)$/, '$1') // 取 docs/ 之后的相对路径
     if (overrides[rel] !== undefined) return overrides[rel]
+    // T1.5 详情资产合成内容（fixture 项目未产出——组件按真实格式解析、缺件降级测另行覆盖）
+    if (rel === 'docs/prd/PRD.md') return '| D1 目标用户 | 电力用户 |\n| D3 范围边界 | MVP |\n'
+    if (rel === 'docs/tactical/tactical-design.md') return '# 战术设计\n## 事件清单\n## 命令清单\n'
+    if (rel === 'docs/hygiene/hygiene-report.md') return '| 术语一致性 | 通过 |\n'
     return readFileSync(join(FX, rel.replace(/^docs\//, '')), 'utf8')
   }
   return {
@@ -75,7 +79,7 @@ test('并行读：三资产并发调用 readers', async () => {
     },
   }
   await readProjectView({ projectPath: '/p', readers, context: {} })
-  assert.equal(calls.length, 3)
+  assert.equal(calls.length, 6) // T1.2 三资产 + T1.5 三详情资产
 })
 
 test('部分失败：scaffold 缺失 → 可用 + not-generated 归因', async () => {
@@ -114,6 +118,20 @@ test('归因分类：currentStep 靠前 + step-0 资产缺失 → not-reached', 
   })
   assert.equal(view.ok, false)
   assert.equal(view.missing[0].code, 'not-reached')
+})
+
+test('端到端：config.methodologyVersion → readProjectView → hero（T1.4 缺口修——fixture 不绕过 buildHero）', async () => {
+  // 走 readProjectView（非手工 hero）——验证 parseConfig 提取 → buildHero 读取贯通
+  const cfg = JSON.parse(readFileSync(join(FX, 'bootstrap-config.json'), 'utf8'))
+  cfg.methodologyVersion = 'v2.1'
+  const readers = hostReaders({
+    fs: fakeFs({ 'docs/bootstrap-config.json': JSON.stringify(cfg) }),
+  })
+  const view = await readProjectView({
+    projectPath: '/p', readers, context: { currentStep: 0 },
+  })
+  assert.equal(view.ok, true)
+  assert.equal(view.data.hero.methodologyVersion, 'v2.1') // 生产路径贯通，非 null
 })
 
 test('readers 未注入 → 读失败信封（read-failed，不借写码）', async () => {
