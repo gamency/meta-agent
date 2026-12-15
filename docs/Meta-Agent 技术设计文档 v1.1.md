@@ -105,12 +105,13 @@
       id, name, path,
       currentStep,        // 当前步（该项目 state.md 解析）
       nodeTitle,          // 当前节点名（"Bootstrap" / "战术 DDD"…）
-      state,              // 'in_progress' | 'completed' | 'rejected' | 'empty'
+      projectState,       // 项目级（T1.3 修复分离）：'in_progress' | 'completed' | 'rejected' | 'empty'——统计带用
+      nodeState,          // 当前节点五态——badge 用（与 projectState 分离，同字段两语义必歧义）
       groupState,         // 组级五态（卡片状态点）
       progress: { done, total }, // 迷你进度条：完成/适用（not-applicable 不计入，口径同 M7 aggregateGroup，M3 不重算）
       token,              // Token 总耗（可 null——无数据 ≠ 0）
       createdAt,          // 登记时间（注册表 ts）
-      completedAt,        // 完成时间（可 null——统计带中位数原料）
+      completedAt,        // 完成时间 ISO 字符串（可 null——统计带中位数原料；median 自动转 epoch ms）
       lastDelivered,      // 最近交付摘要（hover 预览，可 null——null 隐藏不硬凑）
     }],
     stats: {

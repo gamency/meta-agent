@@ -1,5 +1,5 @@
 /**
- * M3 项目列表单测（T1.3 验收）。
+ * M3 项目列表单测（T1.3 验收 + 修复轮）。
  * 运行：node --test src/pages/m3-project-list.test.js
  *
  * 视图层通过（fixture）：构造 listProjects 假返回（3 种卡 + 空态 + F1 + 部分失败）；
@@ -12,36 +12,39 @@ import {
   createProjectList,
 } from './m3-project-list.js'
 
-/** fixture 项目（§3.1 列表视图模型）。 */
+/** fixture 项目（§3.1 列表视图模型：projectState 项目级 / nodeState 节点级分离）。 */
 const projects = [
   {
     id: 'p1', name: 'meter-app', path: '/w/meter-app',
-    currentStep: 5, nodeTitle: '战术 DDD', state: 'in_progress',
+    currentStep: 5, nodeTitle: '战术 DDD', nodeState: 'in_progress',
+    projectState: 'in_progress',
     groupState: 'in_progress', progress: { done: 4, total: 5 },
     token: 12000, createdAt: '2026-12-01T00:00:00Z', completedAt: null,
     lastDelivered: null,
   },
   {
     id: 'p2', name: 'billing-api', path: '/w/billing-api',
-    currentStep: 14, nodeTitle: '反馈回流', state: 'completed',
+    currentStep: 14, nodeTitle: '反馈回流', nodeState: 'completed',
+    projectState: 'completed',
     groupState: 'completed', progress: { done: 5, total: 5 },
     token: 30000, createdAt: '2026-11-20T00:00:00Z', completedAt: '2026-12-10T00:00:00Z',
     lastDelivered: 'v1.2.0 交付',
   },
   {
     id: 'p3', name: 'legacy-port', path: '/w/legacy',
-    currentStep: 3, nodeTitle: '事件风暴', state: 'rejected',
+    currentStep: 3, nodeTitle: '事件风暴', nodeState: 'rejected',
+    projectState: 'rejected',
     groupState: 'rejected', progress: { done: 2, total: 5 },
     token: null, createdAt: '2026-12-12T00:00:00Z', completedAt: null,
     lastDelivered: null,
   },
 ]
 
-test('listViewState：loading / empty / error / partial / ok 五态', () => {
+test('listViewState：loading / empty / error / partial / ok 五态（partial 优先）', () => {
   assert.equal(listViewState({ pending: true }), 'loading')
   assert.equal(listViewState({ ok: true, data: { projects: [] } }), 'empty')
-  assert.equal(listViewState({ ok: false, code: 'registry-unavailable' }), 'error')
   assert.equal(listViewState({ ok: true, data: { projects: [] }, missing: [{ code: 'x' }] }), 'partial')
+  assert.equal(listViewState({ ok: false, code: 'registry-unavailable' }), 'error')
   assert.equal(listViewState({ ok: true, data: { projects } }), 'ok')
   assert.equal(listViewState(undefined), 'loading')
 })
@@ -52,7 +55,7 @@ test('F1 与空态语义分开：registry-unavailable → errorText 人话', () 
   assert.match(errorText('unknown-code'), /加载失败/) // 未知码兜底
 })
 
-test('项目卡：进行中/完成/驳回回退 三种 + Token null → null（显示 —）', () => {
+test('项目卡：nodeState 进 badge（节点态），projectState 不进卡片', () => {
   const c1 = cardFromProject(projects[0])
   assert.equal(c1.badge.state, 'in_progress')
   assert.equal(c1.badge.step, 5)
@@ -75,27 +78,51 @@ test('卡片缺字段兜底：不崩、缺省 null/—', () => {
   assert.equal(c.token, null)
 })
 
+test('统计带：completed/running 按 projectState（不是节点态）', () => {
+  // 关键回归：当前节点 completed 但项目 in_progress → 不计入 completed
+  const nodeDoneProjectRunning = [{
+    id: 'a', projectState: 'in_progress', nodeState: 'completed',
+    completedAt: null, token: null,
+  }, projects[1]] // billing-api 项目 completed
+  const s = statsFromProjects(nodeDoneProjectRunning)
+  assert.equal(s.total, 2)
+  assert.equal(s.completed, 1) // 只有 billing-api——「节点完成但项目没完成」不算
+  assert.equal(s.running, 1)
+  assert.equal(s.pendingCount, null) // 数据源待 T2.x，不发明
+})
+
 test('统计带：total/completed/running 与源一致', () => {
   const s = statsFromProjects(projects)
   assert.equal(s.total, 3)
   assert.equal(s.completed, 1)
   assert.equal(s.running, 1)
-  assert.equal(s.pendingCount, null) // 数据源待 T2.x，不发明
 })
 
-test('统计带：中位数（偶数 case——不用均值冒充）', () => {
-  // 4 个完成时间：10, 20, 30, 40 → 中位数 (20+30)/2=25，均值 25 相同但语义不同
-  const four = [
-    { state: 'completed', completedAt: 10, token: null },
-    { state: 'completed', completedAt: 20, token: null },
-    { state: 'completed', completedAt: 30, token: null },
-    { state: 'completed', completedAt: 40, token: null },
+test('median：ISO 字符串不 NaN（T1.3 阻塞修复）', () => {
+  // 真实数据 completedAt 是 ISO 字符串——直接 a-b 排序会 NaN
+  const iso = ['2026-10-01T00:00:00Z', '2026-12-01T00:00:00Z', '2026-11-01T00:00:00Z']
+  const m = median(iso)
+  assert.equal(Number.isNaN(m), false) // 不 NaN
+  assert.equal(m, Date.parse('2026-11-01T00:00:00Z')) // 中位数 = 11 月
+})
+
+test('统计带：ISO completedAt → medianCompletionTime 是 epoch ms（不是 NaN）', () => {
+  const withIso = [
+    { projectState: 'completed', completedAt: '2026-10-01T00:00:00Z', token: null },
+    { projectState: 'completed', completedAt: '2026-12-01T00:00:00Z', token: null },
+    { projectState: 'completed', completedAt: '2026-11-01T00:00:00Z', token: null },
   ]
-  assert.equal(statsFromProjects(four).medianCompletionTime, 25)
-  // 奇数 case：10, 20, 30 → 20
-  assert.equal(statsFromProjects([{ completedAt: 10 }, { completedAt: 20 }, { completedAt: 30 }]).medianCompletionTime, 20)
-  // 全 null → null（无数据不假装）
-  assert.equal(statsFromProjects([{ completedAt: null }, { completedAt: null }]).medianCompletionTime, null)
+  const s = statsFromProjects(withIso)
+  assert.equal(Number.isNaN(s.medianCompletionTime), false)
+  assert.equal(s.medianCompletionTime, Date.parse('2026-11-01T00:00:00Z'))
+})
+
+test('median：数字 / 偶数 case / 空 / 全 null', () => {
+  assert.equal(median([10, 20, 30, 40]), 25) // 偶数取中间两值平均
+  assert.equal(median([10, 20, 30]), 20)
+  assert.equal(median([]), null)
+  assert.equal(median([null, null]), null)
+  assert.equal(median([5]), 5)
 })
 
 test('统计带：totalToken 全 null → null，有值求和', () => {
@@ -103,16 +130,59 @@ test('统计带：totalToken 全 null → null，有值求和', () => {
   assert.equal(statsFromProjects([{ token: 100 }, { token: null }, { token: 200 }]).totalToken, 300)
 })
 
-test('median：空数组 / 全 null → null', () => {
-  assert.equal(median([]), null)
-  assert.equal(median([null, null]), null)
-  assert.equal(median([5]), 5)
+/** fake React：记录所有 h(type, props, ...children) 调用（组件渲染测试）。 */
+function fakeReact() {
+  const calls = []
+  const h = (type, props, ...children) => {
+    calls.push({ type, props: props ?? {}, children: children.flat() })
+    return { type, props, children }
+  }
+  return { createElement: h, calls }
+}
+
+test('组件渲染（fakeReact）：空态含 onboarding 文案、错误态含 errorText', () => {
+  const react = fakeReact()
+  const ProjectList = createProjectList(react)
+  // 空态
+  ProjectList({ envelope: { ok: true, data: { projects: [] } }, onCreate: () => {} })
+  const texts = JSON.stringify(react.calls)
+  assert.match(texts, /还没有项目/)
+  assert.match(texts, /新建项目/)
+  // 错误态（F1）
+  react.calls.length = 0
+  ProjectList({ envelope: { ok: false, code: 'registry-unavailable', message: 'boom' }, onRetry: () => {} })
+  assert.match(JSON.stringify(react.calls), /注册表不可用/)
+  assert.match(JSON.stringify(react.calls), /重试/)
 })
 
-test('组件工厂：无 React 抛错（不静默渲染）；注入后返回组件', () => {
+test('组件渲染（fakeReact）：项目卡渲染 + key + 统计带', () => {
+  const react = fakeReact()
+  const ProjectList = createProjectList(react)
+  ProjectList({ envelope: { ok: true, data: { projects } }, onSelect: () => {} })
+  const texts = JSON.stringify(react.calls)
+  assert.match(texts, /meter-app/)
+  assert.match(texts, /战术 DDD/)
+  assert.match(texts, /共 3/)
+  assert.match(texts, /完成 1/)
+  // key 存在（React 警告防御）
+  const cardWrappers = react.calls.filter((c) => c.type === 'div' && c.props.key != null)
+  assert.ok(cardWrappers.length >= 3)
+})
+
+test('partial 归因条：code + field（用户可定位）', () => {
+  const react = fakeReact()
+  const ProjectList = createProjectList(react)
+  ProjectList({
+    envelope: {
+      ok: true, data: { projects: [] },
+      missing: [{ code: 'not-generated', field: 'docs/state.md' }],
+    },
+  })
+  assert.match(JSON.stringify(react.calls), /not-generated\(docs\/state\.md\)/)
+})
+
+test('组件工厂：无 React 抛错（不静默渲染）', () => {
   assert.throws(() => createProjectList(null), /requires React/)
-  const fakeReact = { createElement: () => null }
-  const Component = createProjectList(fakeReact)
+  const Component = createProjectList({ createElement: () => null })
   assert.equal(typeof Component, 'function')
-  // 组件渲染前未注入即直接 import 纯函数路径不受影响（node 测试只导纯函数）
 })
