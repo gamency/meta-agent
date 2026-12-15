@@ -1,47 +1,61 @@
 /**
- * M4 详情区内容模型（Client 侧）——T1.5 实现：三个签名组件。
+ * M4 详情区内容模型（Client 侧）——T1.5 实现（修复轮：按权威出处重写）。
  *
- * 契约（PRD §7.1 页面 3-N 详情块 + UI v2.1 §二）：
- * - PRD 详情区：D1–D11 网格（11 格，缺件琥珀）；
- * - 战术详情区：六件套卡（事件流六维聊透矩阵）+ 聊透状态；
- * - hygiene 详情区：七项总表（逐项状态染色）；
- * - **缺件琥珀显示**：资产 not-generated → 琥珀「未生成」，不崩、不假装；
- * - 数据源：M5 ASSETS 扩展的三个 step-scoped 资产（relPath 见 M5，
- *   TODO SPEC-02 核对——fixture 项目尚未产出这些文档，组件按真实格式解析，
- *   缺件诚实降级）。
+ * 契约（PRD §7.1 详情块 + UI v2.1/v2.2 §十一 + PIPELINE §二）：
+ * - **三个列表照抄权威出处**（注释标来源——不许再发明）：
+ *   - PRD_DIMENSIONS：UI §十一 节点 1 线框（D1 产品本质 … D11 约束）；
+ *     场景种子/规则种子/复杂度路由在 D1-D11 **之外**（PRD §7.1 明说，不进网格）；
+ *   - TACTICAL_SIX：UI §十一 节点 5（聚合/状态机/表结构/接口契约/不变量/规则回链）；
+ *   - HYGIENE_ITEMS：PIPELINE §二 阶段 6 九项（原七项 + 证据等级核查 + 单一事实来源核查）；
+ * - 六件套缺件=封版门禁（琥珀）；hygiene 阻断级=红（唯一红色用途）；
+ * - 数据源：M5 details（PRD 版本化最新 / tactical 多上下文 / hygiene docs 根）。
  *
  * 纯函数（parsePrdGrid / parseTactical / parseHygiene）导出供单测；
  * 组件经 createDetails(React) 工厂注入。
  */
 export const DETAILS_SCHEMA_VERSION = 1
 
-/** D1–D11 网格定义（PRD §7.1 页面 3-1 详情块）。 */
+/** D1–D11 维度网格。
+ * 来源：UI v2.1/v2.2 §十一 节点 1 线框（D1 产品本质/D2 战略/D3 用户/D4 价值/
+ * D5 指标/D6 竞品/D7 边界/D8 非功能/D9 假设/D10 MVP/D11 约束）。
+ * 注意：场景种子/规则种子/复杂度路由在 D1-D11 之外（PRD §7.1），不进本网格。 */
 export const PRD_DIMENSIONS = [
-  'D1 目标用户', 'D2 核心场景', 'D3 范围边界', 'D4 成功指标',
-  'D5 用户故事', 'D6 验收标准', 'D7 复杂度路由', 'D8 场景种子',
-  'D9 规则种子', 'D10 术语表', 'D11 开放问题',
+  'D1 产品本质', 'D2 战略', 'D3 用户', 'D4 价值',
+  'D5 指标', 'D6 竞品', 'D7 边界', 'D8 非功能',
+  'D9 假设', 'D10 MVP', 'D11 约束',
 ]
 
-/** 六件套定义（战术详情区）。 */
+/** 战术六件套（缺件=封版门禁，琥珀）。
+ * 来源：UI v2.1/v2.2 §十一 节点 5（聚合/状态机/表结构/接口契约/不变量/规则回链）。 */
 export const TACTICAL_SIX = [
-  '事件清单', '命令清单', '读模型', '策略', '投影', '约束',
+  '聚合', '状态机', '表结构', '接口契约', '不变量', '规则回链',
 ]
 
-/** hygiene 七项总表定义。 */
+/** hygiene 九项（原七项 + 证据等级核查 + 单一事实来源核查）。
+ * 来源：PIPELINE v2.2 §二 阶段 6（术语一致性/事件契约交叉核对+六件套完整性
+ * 门禁/R 回链查表/命令覆盖/跨上下文引用合规/冲突标严重级/待决汇总/
+ * 证据等级核查/单一事实来源核查）。②是一项两个内容，不拆。 */
 export const HYGIENE_ITEMS = [
-  '术语一致性', '事件契约交叉核对', '六件套完整性', '上下文边界',
-  '证据等级核查', '单一事实来源核查', '决策可追溯',
+  '术语一致性',
+  '事件契约交叉核对+六件套完整性门禁',
+  'R 回链查表',
+  '命令覆盖',
+  '跨上下文引用合规',
+  '冲突标严重级',
+  '待决汇总',
+  '证据等级核查',
+  '单一事实来源核查',
 ]
 
-/** 从 markdown 表格行抽 D/D# 网格数据（缺项 → null，琥珀显示）。
- * 兼容两种列格式：`| D1 | 内容 |`（key 独占列）与 `| D1 目标用户 | 电力用户 |`
- * （key+标签同列，后跟内容列）。 */
+/** 从 markdown 抽 D/D# 网格（缺项 → null，琥珀）。兼容两种格式：
+ * 表格行 `| D1 产品本质 | 内容 |` 与标题行 `## D1 产品本质`。 */
 export function parsePrdGrid(text) {
   if (typeof text !== 'string' || text.trim() === '') return null
   const byKey = {}
   for (const line of text.split('\n')) {
-    const m = line.match(/^\|\s*(D\d+)\s*[^|]*\|\s*(.*?)\s*\|/)
-    if (m) byKey[m[1]] = m[2].trim()
+    let m = line.match(/^\|\s*(D\d+)\s*[^|]*\|\s*(.*?)\s*\|/) // 表格行
+    if (!m) m = line.match(/^##\s*(D\d+)\s*([^|]*?)(?:\s*\|\s*(.*))?$/) // 标题行
+    if (m) byKey[m[1]] = (m[2] ?? m[3] ?? '').trim() || null
   }
   return PRD_DIMENSIONS.map((label) => {
     const key = label.split(' ')[0]
@@ -49,13 +63,14 @@ export function parsePrdGrid(text) {
   })
 }
 
-/** 解析战术六件套卡（headings 或表格行）。 */
+/** 解析战术六件套卡（**按标题行匹配**——不做全文子串，防「重试策略」「约束
+ * 条件」误报）。text 为单上下文文档。 */
 export function parseTactical(text) {
   if (typeof text !== 'string' || text.trim() === '') return null
   const found = new Set()
   for (const line of text.split('\n')) {
     for (const piece of TACTICAL_SIX) {
-      if (line.includes(piece)) found.add(piece)
+      if (new RegExp(`^##\\s*${piece}`).test(line)) found.add(piece)
     }
   }
   return TACTICAL_SIX.map((piece) => ({
@@ -65,17 +80,26 @@ export function parseTactical(text) {
   }))
 }
 
-/** 解析 hygiene 七项总表（markdown 表格行：项 | 状态）。 */
+/** hygiene 状态归一（三态：pass/partial/fail——fail 红=阻断，唯一红色用途）。
+ * 原文关键词：阻断/fail → fail；整改/部分/待 → partial；通过/pass → pass。 */
+function normalizeHygieneStatus(raw) {
+  if (/阻断|fail|block/i.test(raw)) return 'fail'
+  if (/整改|部分|待|partial/i.test(raw)) return 'partial'
+  if (/通过|pass/i.test(raw)) return 'pass'
+  return 'unknown'
+}
+
+/** 解析 hygiene 九项总表（markdown 表格行：项 | 状态）。缺项 → not-generated。 */
 export function parseHygiene(text) {
   if (typeof text !== 'string' || text.trim() === '') return null
   const byItem = {}
   for (const line of text.split('\n')) {
     const m = line.match(/^\|\s*(.+?)\s*\|\s*(.+?)\s*\|/)
-    if (m) byItem[m[1]] = m[2].trim()
+    if (m) byItem[m[1]] = normalizeHygieneStatus(m[2])
   }
   return HYGIENE_ITEMS.map((item) => ({
     item,
-    status: byItem[item] ?? 'not-generated', // 缺项 → 琥珀（解析失败/未生成不区分——诚实显示缺）
+    status: byItem[item] ?? 'not-generated',
   }))
 }
 
@@ -104,51 +128,65 @@ export function createDetails(React) {
           : h('div', { style: { color: '#d9a400', fontSize: 12 } }, '未生成'))))
   }
 
-  /** 战术六件套卡 + 聊透矩阵。 */
-  function TacticalDetail({ text, exists }) {
-    if (!exists) return h('div', { style: amberStyle }, '战术设计未生成（琥珀缺件）')
-    const pieces = parseTactical(text)
-    if (!pieces) return h('div', { style: amberStyle }, '战术设计解析失败（畸形内容）')
-    return h('div', { style: { display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 8 } },
-      pieces.map((p) => h('div', {
-        key: p.piece,
-        style: {
-          padding: 8, borderRadius: 6, fontSize: 13,
-          border: p.present ? '1px solid #ddd' : '1px dashed #d9a400',
-          background: p.present ? '#fff' : '#fff7e6',
-        },
-      },
-        h('div', { style: { display: 'flex', justifyContent: 'space-between' } },
-          h('span', { style: { fontWeight: 600 } }, p.piece),
-          h('span', { style: { fontSize: 12, color: p.present ? '#888' : '#d9a400' } },
-            p.present ? '已有' : '未生成')))))
+  /** 战术六件套卡（多上下文聚合：逐个上下文一行 + 六件套状态，简化版）。 */
+  function TacticalDetail({ contexts }) {
+    if (!contexts?.length) return h('div', { style: amberStyle }, '战术设计未生成（琥珀缺件）')
+    return h('div', null,
+      contexts.map((c) => {
+        const pieces = parseTactical(c.text)
+        if (!pieces) return null
+        const done = pieces.filter((p) => p.present).length
+        return h('div', { key: c.name, style: { marginBottom: 12 } },
+          h('div', { style: { fontWeight: 600, marginBottom: 4 } },
+            `${c.name}（${done}/6）`),
+          h('div', { style: { display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 6 } },
+            pieces.map((p) => h('div', {
+              style: {
+                padding: 6, borderRadius: 6, fontSize: 12,
+                border: p.present ? '1px solid #ddd' : '1px dashed #d9a400',
+                background: p.present ? '#fff' : '#fff7e6',
+              },
+            }, `${p.piece} ${p.present ? '✓' : '◆未生成'}`))))
+      }))
   }
 
-  /** hygiene 七项总表（逐项状态染色）。 */
+  /** hygiene 九项总表（逐项三态染色：fail 红=阻断，partial 橙，pass 绿点）。 */
   function HygieneDetail({ text, exists }) {
     if (!exists) return h('div', { style: amberStyle }, 'hygiene 报告未生成（琥珀缺件）')
     const items = parseHygiene(text)
     if (!items) return h('div', { style: amberStyle }, 'hygiene 报告解析失败（畸形内容）')
     return h('div', null,
-      items.map((it) => h('div', {
-        key: it.item,
-        style: {
-          display: 'flex', justifyContent: 'space-between', padding: '6px 8px',
-          fontSize: 13, borderBottom: '1px solid #eee',
-          color: it.status === 'not-generated' ? '#d9a400' : '#333',
+      items.map((it) => {
+        const color = it.status === 'fail' ? '#c00'
+          : it.status === 'partial' ? '#d9a400'
+          : it.status === 'pass' ? '#2a7' : '#333'
+        return h('div', {
+          key: it.item,
+          style: {
+            display: 'flex', justifyContent: 'space-between', padding: '6px 8px',
+            fontSize: 13, borderBottom: '1px solid #eee', color,
+          },
         },
-      },
-        h('span', null, it.item),
-        h('span', { style: { fontSize: 12 } }, it.status === 'not-generated' ? '未生成' : it.status))))
+          h('span', null, `${items.indexOf(it) + 1}. ${it.item}`),
+          h('span', { style: { fontSize: 12 } },
+            it.status === 'not-generated' ? '未生成'
+              : it.status === 'fail' ? '阻断'
+              : it.status === 'partial' ? '部分'
+              : it.status === 'pass' ? '通过' : it.status))
+      }))
   }
 
   const amberStyle = { padding: 12, color: '#d9a400', background: '#fff7e6', borderRadius: 6, fontSize: 13 }
 
   /** 详情区路由：按当前步选签名组件（PRD=1 / 战术=5 / hygiene=6，其他占位）。 */
-  function DetailRouter({ step, assets }) {
-    if (step === 1 && assets.prd) return h(PrdDetail, assets.prd)
-    if (step === 5 && assets.tactical) return h(TacticalDetail, assets.tactical)
-    if (step === 6 && assets.hygiene) return h(HygieneDetail, assets.hygiene)
+  function DetailRouter({ step, details }) {
+    if (step === 1 && details.prd) return h(PrdDetail, details.prd)
+    if (step === 5 && details.tactical) {
+      const contexts = details.tactical.contexts ?? []
+      if (contexts.length) return h(TacticalDetail, { contexts })
+      return h('div', { style: amberStyle }, '战术设计未生成（琥珀缺件）')
+    }
+    if (step === 6 && details.hygiene) return h(HygieneDetail, details.hygiene)
     return h('div', { style: { color: '#888', padding: 12 } },
       `步骤 ${step} 的详情组件未接线（第二批：其他步骤详情块）`)
   }

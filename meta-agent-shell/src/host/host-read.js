@@ -54,6 +54,23 @@ export async function readConfig(ctx, projectPath) {
   return { ok: true, data: parsed.data, missing: parsed.missing }
 }
 
+/** listDir：项目相对目录 → 文件名列表（ctx.fs.listDir 存在性已验证：
+ * dsh-fs 契约抽象方法 + README「list direct children」）。
+ * 目录不存在 → not-generated 信封；IO 失败 → read-failed。 */
+export async function listDir(ctx, projectPath, relDir) {
+  try {
+    const target = await ctx.fs.resolve(`${projectPath}/${relDir}`)
+    const entries = await ctx.fs.listDir(target)
+    return { ok: true, data: { files: entries.map((e) => e.name ?? e) } }
+  } catch (e) {
+    const msg = String(e?.message ?? e)
+    if (/FS_NOT_FOUND|not found|ENOENT/i.test(msg)) {
+      return { ok: false, code: 'not-generated', message: `${relDir}/ 目录不存在`, detail: msg.slice(0, 120) }
+    }
+    return { ok: false, code: 'read-failed', message: `${relDir}/ 目录读取失败`, detail: msg.slice(0, 120) }
+  }
+}
+
 /** readRegistry：委托 M8（T2.1）；现返回 F1 信封（M8 落地后替换）。
  * TODO(T2.1)：catch 收窄——M8 未实现（module not found/桩 throw）→ registry-unavailable；
  * M8 运行时报错（schema 校验等）→ 透传其归因码，不一律 registry-unavailable。 */
