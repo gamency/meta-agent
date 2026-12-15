@@ -43,8 +43,11 @@ function classifyAbsence(step, context) {
   return 'not-generated'
 }
 
-/** hero：当前组 + 当前节点（currentStep 定位）。 */
-function buildHero(groups, nodes, currentStep) {
+/** hero：当前组 + 当前节点 + 方法论版本（T1.4 暴露的缺口：HERO 卡契约
+ * 要求 methodologyVersion/创建时间——methodologyVersion 从 bootstrap-config
+ * 读（config.methodologyVersion，缺省 null）；createdAt 来自注册表 ts
+ * （T2.1 M8 落地后由 listProjects/readProjectView 注入，T1.2 缺省 null）。 */
+function buildHero(groups, nodes, currentStep, config) {
   if (currentStep == null) return null
   const group = groups.find((g) => g.stages.includes(currentStep))
   const node = nodes.find((n) => n.step === currentStep)
@@ -55,6 +58,8 @@ function buildHero(groups, nodes, currentStep) {
     nodeStep: node.step,
     nodeTitle: node.title,
     state: node.fiveState,
+    methodologyVersion: config?.methodologyVersion ?? null,
+    createdAt: null, // TODO(T2.1)：注册表 ts（M8 落地后注入）
   }
 }
 
@@ -149,7 +154,7 @@ export async function readProjectView({ projectPath, readers, context = {} } = {
     schemaVersion: VIEW_SCHEMA_VERSION,
     ok: true,
     data: {
-      hero: buildHero(state.groups, state.nodes, context.currentStep),
+      hero: buildHero(state.groups, state.nodes, context.currentStep, parts.config),
       groups: state.groups,
       nodes: state.nodes,
       files: parts.scaffold ?? null,

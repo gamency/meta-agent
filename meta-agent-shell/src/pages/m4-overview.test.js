@@ -39,13 +39,14 @@ const view = {
     hero: {
       groupId: 'g3-design-arch', groupTitle: '设计与架构',
       nodeStep: 5, nodeTitle: '战术 DDD', state: 'in_progress',
+      methodologyVersion: 'v2.1', createdAt: '2026-12-01T00:00:00Z',
     },
     groups: [
-      { id: 'g1-prep', title: '准备', state: 'completed', progress: { done: 1, total: 1 } },
-      { id: 'g2-product-def', title: '产品定义', state: 'completed', progress: { done: 2, total: 2 } },
-      { id: 'g3-design-arch', title: '设计与架构', state: 'in_progress', progress: { done: 2, total: 5 } },
-      { id: 'g4-slicing', title: '拆解切片', state: 'not-started', progress: { done: 0, total: 2 } },
-      { id: 'g5-delivery', title: '开发交付', state: 'empty', progress: null },
+      { id: 'g1-prep', title: '准备', stages: [0], state: 'completed', progress: { done: 1, total: 1 } },
+      { id: 'g2-product-def', title: '产品定义', stages: [1, 2], state: 'completed', progress: { done: 2, total: 2 } },
+      { id: 'g3-design-arch', title: '设计与架构', stages: [3, 4, 5, 6, 7], state: 'in_progress', progress: { done: 2, total: 5 } },
+      { id: 'g4-slicing', title: '拆解切片', stages: [8, 9], state: 'not-started', progress: { done: 0, total: 2 } },
+      { id: 'g5-delivery', title: '开发交付', stages: [10, 11, 12, 13, 14], state: 'empty', progress: null },
     ],
     nodes: [
       { step: 0, title: 'Bootstrap', twoState: 'completed', fiveState: 'completed' },
@@ -82,11 +83,12 @@ test('heroFrom：当前组/节点/状态三件套', () => {
   assert.equal(heroFrom(null), null)
 })
 
-test('groupBar：progress 透传（M7 aggregateGroup 口径，M4 不重算）', () => {
+test('groupBar：stages 保留 + progress 是 {done,total} 对象（M7 口径）', () => {
   const g = groupBar(view.data.groups[2])
   assert.equal(g.id, 'g3-design-arch')
   assert.equal(g.state, 'in_progress')
-  assert.deepEqual(g.progress, { done: 2, total: 5 }) // 分母是适用节点数
+  assert.deepEqual(g.stages, [3, 4, 5, 6, 7]) // stages 保留——子节点过滤依据（T1.4 修复）
+  assert.deepEqual(g.progress, { done: 2, total: 5 }) // 对象不是比率数字（T1.1 契约回改）
   const empty = groupBar(view.data.groups[4])
   assert.equal(empty.progress, null) // 无节点组 progress null
 })
@@ -116,17 +118,46 @@ function fakeReact() {
   return { createElement: h, calls }
 }
 
-test('组件渲染（fakeReact）：HERO + 5 组流程条 + 详情区', () => {
+test('组件渲染（fakeReact）：HERO 字段 + 5 组 + 默认展示当前步详情', () => {
   const { createElement: h, calls } = fakeReact()
   const Overview = createOverview({ createElement: h })
   Overview({ envelope, projectName: 'meter-app' })
   const texts = JSON.stringify(calls)
-  assert.match(texts, /设计与架构/)
-  assert.match(texts, /战术 DDD/)
-  assert.match(texts, /项目列表/)
-  assert.match(texts, /准备/) // 5 组都在
+  // HERO 字段（T1.2 缺口传导修复：methodologyVersion/createdAt 渲染）
+  assert.match(texts, /方法论 v2.1/)
+  assert.match(texts, /创建于 2026-12-01T00:00:00Z/)
+  assert.match(texts, /打开会话→/)
+  // 5 组都在
+  assert.match(texts, /准备/)
   assert.match(texts, /开发交付/)
-  assert.match(texts, /选择节点查看详情/)
+  // 默认展示当前步详情（PRD §7.1——不是「选择节点查看详情」）
+  assert.match(texts, /步骤 5 · 战术 DDD · in_progress/)
+  assert.doesNotMatch(texts, /选择节点查看详情/)
+})
+
+test('组件渲染（fakeReact）：当前组展开 → 子节点渲染（NodeRow）', () => {
+  const { createElement: h, calls } = fakeReact()
+  const Overview = createOverview({ createElement: h })
+  Overview({ envelope, projectName: 'meter-app' })
+  const texts = JSON.stringify(calls)
+  // 当前组 g3 展开 → 其子节点（事件风暴/战略 DDD/战术 DDD/上下文治理/架构 Backbone）渲染
+  assert.match(texts, /步骤 3 · 事件风暴 · completed/)
+  assert.match(texts, /步骤 5 · 战术 DDD · in_progress/)
+  assert.match(texts, /步骤 7 · 架构 Backbone · not-started/)
+  // 非当前组（g5 开发交付 empty）不展开子节点
+  assert.doesNotMatch(texts, /步骤 10 · 执行/)
+})
+
+test('组件渲染（fakeReact）：同时只展开一组（expandedGroup 覆盖默认）', () => {
+  const { createElement: h, calls } = fakeReact()
+  const Overview = createOverview({ createElement: h })
+  Overview({ envelope, projectName: 'meter-app', expandedGroup: 'g1-prep' })
+  const texts = JSON.stringify(calls)
+  // 用户点了 g1 → 只 g1 展开：g1 的子节点（step 0 Bootstrap）渲染
+  assert.match(texts, /步骤 0 · Bootstrap · completed/)
+  // 当前组 g3 的子节点不再渲染（只展开一组——用 g3 子节点文本，HERO 不含）
+  assert.doesNotMatch(texts, /步骤 3 · 事件风暴/)
+  assert.doesNotMatch(texts, /步骤 7 · 架构 Backbone/)
 })
 
 test('组件渲染（fakeReact）：回看态「← 返回当前步」出现', () => {

@@ -32,7 +32,7 @@ test('真实 fixture：state.md 解析出 10 节点 + 5 组（PRD 组定义）',
   // PRD 组定义核对：g1 准备（节点 0 完成）→ completed；g5 开发交付（fixture 无 10–14 行）→ empty
   const g1 = r.data.groups.find((g) => g.id === 'g1-prep')
   assert.equal(g1.state, 'completed')
-  assert.equal(g1.progress, 1)
+  assert.deepEqual(g1.progress, { done: 1, total: 1 })
   const g5 = r.data.groups.find((g) => g.id === 'g5-delivery')
   assert.equal(g5.state, 'empty')
 })
@@ -108,7 +108,7 @@ test('组聚合：驳回>进行中>未开始>完成', () => {
   assert.equal(r.ok, true)
   const g2 = r.data.groups.find((g) => g.id === 'g2-product-def')
   assert.equal(g2.state, 'in_progress')
-  assert.equal(g2.progress, 0.5)
+  assert.deepEqual(g2.progress, { done: 1, total: 2 })
 })
 
 test('组聚合：组内驳回 → 组驳回（gateVerdict 派生）', () => {

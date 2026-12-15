@@ -102,18 +102,18 @@ function toFiveState(node, ctx) {
 /** 组状态聚合（PRD §7.1）：组内 驳回>进行中>未开始>完成，全不适用→不适用；
  * 组内 applicable 节点全完成且无 rejected/in_progress/not-started → completed
  * （not-applicable 不参与判定——混合 completed+not-applicable 判 completed）。
- * 组进度 = 完成节点数 / 适用节点数。 */
+ * 组进度 = {done: 完成节点数, total: 适用节点数}（PRD 组显示「●4/5」需要
+ * done/total，不是比率数字——T1.4 暴露的契约缺口已回改）；无节点组 → null。 */
 function aggregateGroup(group, nodes) {
   const own = nodes.filter((n) => group.stages.includes(n.step))
   const applicable = own.filter((n) => n.fiveState !== 'not-applicable')
   const completed = applicable.filter((n) => n.fiveState === 'completed').length
-  const progress = applicable.length > 0 ? completed / applicable.length : null
   if (own.length === 0) return { state: 'empty', progress: null }
   if (own.every((n) => n.fiveState === 'not-applicable')) return { state: 'not-applicable', progress: null }
-  if (own.some((n) => n.fiveState === 'rejected')) return { state: 'rejected', progress }
-  if (own.some((n) => n.fiveState === 'in_progress')) return { state: 'in_progress', progress }
-  if (own.some((n) => n.fiveState === 'not-started')) return { state: 'not-started', progress }
-  return { state: 'completed', progress }
+  if (own.some((n) => n.fiveState === 'rejected')) return { state: 'rejected', progress: { done: completed, total: applicable.length } }
+  if (own.some((n) => n.fiveState === 'in_progress')) return { state: 'in_progress', progress: { done: completed, total: applicable.length } }
+  if (own.some((n) => n.fiveState === 'not-started')) return { state: 'not-started', progress: { done: completed, total: applicable.length } }
+  return { state: 'completed', progress: { done: completed, total: applicable.length } }
 }
 
 /**
