@@ -18,7 +18,16 @@
  */
 import { Service } from '@deepseek-ai/cordis'
 import { TypertRemoteService } from '@deepseek-ai/dsh-typert-protocol'
+import { appendFileSync } from 'node:fs'
 import { metaAgentSpec } from './src/shared/registry-schema.js'
+
+/** 真机诊断日志（T2.4 挂起定位——文件取证，比 console.log 可靠）。 */
+const DIAG = '/mnt/ai-storage/Meta_agent_dev/spike-results/t24-diag.ndjson'
+function diag(step) {
+  try {
+    appendFileSync(DIAG, JSON.stringify({ step, ts: new Date().toISOString() }) + '\n')
+  } catch {}
+}
 
 /** 当前 domain 句柄 promise（apply 运行后非空；M8 经 getDomainHandle() 取用）。 */
 let handlePromise = null
@@ -38,14 +47,18 @@ export function getDomainHandle() {
  * 三个都加齐：createProject 链路依次访问 sessionController（create）→
  * sessions（flush）→ fs（readAsset/listDir）——只加第一个后面还会依次报。 */
 class ShellApi extends TypertRemoteService {
+  // 逐个删定位（S1 实证 fs 是 service；sessionController/sessions 最初报错证明是
+  // cordis service；typert 来源不可信——删掉，T2.4 挂起诊断）
   static inject = ['sessionController', 'sessions', 'fs']
 
   constructor(ctx) {
+    diag('ShellApi-constructor-called') // fiber 激活取证
     super(ctx, 'metaAgentShell')
   }
 
   /** 列表（注册表 + 每项目 state 摘要）。 */
   async listProjects() {
+    diag('ShellApi-listProjects-called') // RPC 到达取证
     const { listProjects: lp } = await import('./src/host/host-read.js')
     return lp(this.ctx)
   }
@@ -56,6 +69,7 @@ class ShellApi extends TypertRemoteService {
    * onState：Client 传回调（Remote 回调参数）——三态 creating/detecting/success/failed。
    */
   async createProject(input) {
+    diag('ShellApi-createProject-called')
     const { createProjectFlow } = await import('./src/pages/m6-session-launcher.js')
     const { createProjectSession } = await import('./src/host/m10-sessions.js')
     const { readAsset } = await import('./src/host/host-read.js')
@@ -90,12 +104,15 @@ Object.defineProperty(ShellApi.prototype, REMOTE_METHOD_DESCRIPTOR, {
 export const inject = ['storageDomain']
 
 export async function apply(ctx) {
+  diag('apply-start')
   // open 失败（含 invalid-record fail loud）→ apply rejection → 激活失败。
   handlePromise = ctx.storageDomain.open(metaAgentSpec)
   const handle = await handlePromise
   ctx.effect(() => async () => {
     await handle.close().catch(() => {})
   }, 'meta-agent-shell: meta_agent domain lifecycle')
+  diag('apply-before-plugin')
   // Remote 服务注册（ctx.plugin——Typert Gateway 发现 @Remote 方法）
   ctx.plugin(ShellApi)
+  diag('apply-after-plugin')
 }

@@ -1,0 +1,8 @@
+{"step":"apply-start","ts":"2026-12-16T15:56:17.594Z"}
+{"step":"apply-before-plugin","ts":"2026-12-16T15:56:17.630Z"}
+{"step":"apply-after-plugin","ts":"2026-12-16T15:56:17.631Z"}
+{"step":"ShellApi-constructor-called","ts":"2026-12-16T15:56:17.634Z"}
+{"step":"ShellApi-listProjects-called","ts":"2026-12-16T15:58:34.998Z"}
+{"step":"ShellApi-createProject-called","ts":"2026-12-16T15:58:39.085Z"}
+{"step":"ShellApi-listProjects-called","ts":"2026-12-16T15:58:40.285Z"}
+{"step":"ShellApi-listProjects-called","ts":"2026-12-16T15:59:26.857Z"}
