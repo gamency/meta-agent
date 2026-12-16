@@ -113,16 +113,26 @@ export async function listProjects(ctx) {
       })
       continue
     }
-    const parsed = parseState({ text: stateEnv.data.text, exists: true, context: { currentStep: 0 } })
+    const parsed = parseState({ text: stateEnv.data.text, exists: true, context: {} }) // currentStep 不影响 fiveState（M7 删了强制降级），传 {} 占位
     const nodes = parsed.ok ? parsed.data.nodes : []
-    const current = nodes.find((n) => n.fiveState === 'in_progress') ?? nodes.find((n) => n.fiveState === 'completed') ?? nodes[0]
+    // currentStep 语义 = 断点：in_progress 优先；无 in_progress 取**最后一个 completed**
+    // （不是第一个——全部完成的项目应显示 step 14 反馈回流，不是 step 0 Bootstrap；
+    // 架构组 T2.4 评审修复）
+    const current = nodes.find((n) => n.fiveState === 'in_progress')
+      ?? [...nodes].reverse().find((n) => n.fiveState === 'completed')
+      ?? nodes[0]
     const groups = parsed.ok ? parsed.data.groups : []
     const group = groups.find((g) => g.stages?.includes(current?.step)) ?? groups[0]
+    // projectState：全部适用节点 completed（排除 not-applicable）才 completed——
+    // 不是 nodes.length（fixture 魔法数字 10 会误判：跑到 step 10 完成但 11–14
+    // 未开始的项目被误判 completed；架构组 T2.4 评审修复）
+    const allDone = nodes.length > 0 && nodes.every((n) =>
+      n.fiveState === 'completed' || n.fiveState === 'not-applicable')
     projects.push({
       id: record.id, name: record.name, path: record.path,
       currentStep: current?.step ?? null,
       nodeTitle: current?.title ?? null,
-      projectState: current?.fiveState === 'completed' && nodes.length >= 10 ? 'completed' : (current?.fiveState ?? 'empty'),
+      projectState: allDone ? 'completed' : (current?.fiveState ?? 'empty'),
       nodeState: current?.fiveState ?? 'empty',
       groupState: group?.state ?? 'empty',
       progress: group?.progress ?? { done: 0, total: 0 },

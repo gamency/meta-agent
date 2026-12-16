@@ -13,10 +13,11 @@ import { createProjectFlow, FLOW_TIMEOUT_MS } from './m6-session-launcher.js'
 function fakeReaders({ createResult, readAssetSeq = [false], registerResult } = {}) {
   let readCalls = 0
   let registerCalls = 0
+  let createCalls = 0
   return {
     calls: { read: 0, register: 0 },
     readers: {
-      createSession: async () => createResult,
+      createSession: async () => { createCalls += 1; return createResult },
       readAsset: async () => {
         readCalls += 1
         const ok = readAssetSeq[Math.min(readCalls - 1, readAssetSeq.length - 1)]
@@ -29,7 +30,7 @@ function fakeReaders({ createResult, readAssetSeq = [false], registerResult } = 
         return registerResult
       },
     },
-    stats: () => ({ readCalls, registerCalls }),
+    stats: () => ({ readCalls, registerCalls, createCalls }),
   }
 }
 
@@ -42,7 +43,7 @@ test('成功链路：create → 轮询到 state.md → appendRegistry → succes
     registerResult: { ok: true, data: { key: 'meter-app' } },
   })
   const states = []
-  const r = await createProjectFlow(input, f.readers, (s) => states.push(s))
+  const r = await createProjectFlow(null, input, f.readers, (s) => states.push(s))
   assert.equal(r.ok, true)
   assert.equal(r.data.sessionId, 's1')
   assert.equal(r.data.registered, true)
@@ -56,7 +57,7 @@ test('create 失败 → failed 态透传（写侧码）', async () => {
     createResult: { ok: false, code: 'write-failed', message: 'EACCES mkdir' },
   })
   const states = []
-  const r = await createProjectFlow(input, f.readers, (s) => states.push(s))
+  const r = await createProjectFlow(null, input, f.readers, (s) => states.push(s))
   assert.equal(r.ok, false)
   assert.equal(r.code, 'write-failed')
   assert.deepEqual(states, ['creating', 'failed'])
@@ -71,14 +72,30 @@ test('轮询超时 → failed 态（不取消会话——agent 继续跑，可�
   })
   const states = []
   const r = await createProjectFlow(
-    { ...input, timeoutMs: 50, pollIntervalMs: 10 }, // 测试注入短超时（生产 120s）
+    null, { ...input, timeoutMs: 50, pollIntervalMs: 10 }, // 测试注入短超时（生产 120s）
     f.readers, (s) => states.push(s))
   assert.equal(r.ok, false)
   assert.equal(r.code, 'read-failed')
   assert.match(r.message, /轮询超时/)
-  assert.match(r.detail, /sessionId=s1/) // 会话标识保留（未取消）
+  assert.equal(r.data.sessionId, 's1') // 结构化 sessionId——重试回传（不重复 create）
   assert.deepEqual(states, ['creating', 'creating', 'failed'])
   assert.equal(f.stats().registerCalls, 0) // 超时没到登记步
+})
+
+test('重试检测：回传 sessionId 跳过 create（不重复创建会话）', async () => {
+  const f = fakeReaders({
+    createResult: { ok: true, data: { sessionId: 's1' } },
+    readAssetSeq: [true], // state.md 已出现
+    registerResult: { ok: true, data: { key: 'meter-app' } },
+  })
+  const states = []
+  // 重试：_retry + sessionId 回传——createSession 不该被调
+  const r = await createProjectFlow(
+    null, { ...input, _retry: true, sessionId: 's1' },
+    f.readers, (s) => states.push(s))
+  assert.equal(r.ok, true)
+  assert.equal(f.stats().createCalls, 0) // create 没被调（跳过——强断言，非 ?? 0）
+  assert.deepEqual(states, ['detecting', 'detecting', 'success']) // retry: detecting（非 creating——语义是检测中）
 })
 
 test('登记失败（F2）→ failed 态 + 重试提示（项目不丢）', async () => {
@@ -88,16 +105,16 @@ test('登记失败（F2）→ failed 态 + 重试提示（项目不丢）', asyn
     registerResult: { ok: false, code: 'write-failed', message: 'backend durability 拒绝' },
   })
   const states = []
-  const r = await createProjectFlow(input, f.readers, (s) => states.push(s))
+  const r = await createProjectFlow(null, input, f.readers, (s) => states.push(s))
   assert.equal(r.ok, false)
   assert.equal(r.code, 'write-failed')
-  assert.match(r.detail, /项目已在 workspace，重试登记即可/) // F2：项目不丢
+  assert.equal(r.data.sessionId, 's1') // 重试回传
   assert.deepEqual(states, ['creating', 'creating', 'detecting', 'failed'])
 })
 
 test('readers 未注入 → read-failed 诚实失败', async () => {
   const states = []
-  const r = await createProjectFlow(input, {}, (s) => states.push(s))
+  const r = await createProjectFlow(null, input, {}, (s) => states.push(s))
   assert.equal(r.ok, false)
   assert.equal(r.code, 'read-failed')
   assert.deepEqual(states, ['failed'])
