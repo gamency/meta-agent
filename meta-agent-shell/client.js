@@ -42,7 +42,13 @@ window.__ModuleLoader__.load({
             // T2.4 真机：列表空根因）
             const payload = r?.value ?? r
             if (payload?.ok) setProjects(payload.data?.projects ?? [])
-            else setError(payload?.code ?? 'unknown')
+            else {
+              // gateway 错误格式：code 在 payload.error.code（Host 抛未捕获异常时）
+              // ——同时查两处，unknown 不再掩盖真实错误（架构组 T2.4 建议）
+              const code = payload?.code ?? payload?.error?.code
+              const msg = payload?.message ?? payload?.error?.message
+              setError(code ?? `unknown：${msg ?? JSON.stringify(r).slice(0, 120)}`)
+            }
           })
           .catch((e) => {
             if (!cancelled) setError(String(e?.message ?? e)) // RPC 异常——分类渲染
@@ -112,10 +118,10 @@ window.__ModuleLoader__.load({
             setMsg(`项目已登记：${name}`)
             onCreated?.() // 刷新列表
           } else {
-            // 真实响应可见（不再只显示 fallback 文案）——payload.message 为空时
-            // 显示原始响应，暴露 RPC 实际返回形状
+            // 真实响应可见（gateway 错误格式：message 在 payload.error.message）
             setState('failed')
-            setMsg(payload?.message ?? `创建失败：${JSON.stringify(payload).slice(0, 120)}`)
+            const msg = payload?.message ?? payload?.error?.message
+            setMsg(msg ?? `创建失败：${JSON.stringify(payload).slice(0, 120)}`)
           }
         } catch (err) {
           setState('failed'); setMsg(String(err?.message ?? err))
