@@ -1,25 +1,91 @@
 /**
- * M1 插件入口（Host 侧，apply 形式）。
+ * M1 插件入口（Host 侧，apply 形态）——T2.4 接线版。
  *
- * 职责（技术设计文档 §2）：注册资源、cleanup、初始化 meta_agent domain。
- * 依赖：ctx.storageDomain（dsh-base 已挂 storage/json/domain 三件套，backend=json）。
- * 注意：panellist 席位声明是 Client 侧 M2（client.js）的事，不在本文件。
+ * 职责（技术设计文档 §2）：注册资源、cleanup、初始化 meta_agent domain，
+ * **并注册 Host→Client Remote 服务**（metaAgentShell：listProjects/createProject）。
  *
  * Fail-loud 边界（cordis 源码 + 行为实证，2026-12-14）：
- * - **激活时** fail-loud 走 apply/主体 rejection：open 失败（含 invalid-record）
+ * - **激活时** fail-loud 走 apply rejection：open 失败（含 invalid-record）
  *   → apply rejection → fiber FAILED → install_bundle 报 application: failed
- *   （坏记录植入实验实证：诊断精确点名 table+key）。
- * - **运行时** fail-loud 走接口归因（六类），不炸插件：appendRegistry 写失败等
- *   由 M8 返回归因，不走 fiber FAILED——运行时错误冒泡到 apply 会搞挂整个插件。
- * - close 挂 ctx.effect disposer（卸载时释放 domain；重装实验实证：remove →
- *   reinstall 第二次 open 成功，无 already-open 撞车）。
- * - 句柄经 getDomainHandle() 取用（模块级）；重装实验实证模块级状态刷新
- *   （apply 计数 1→2，第二次 open 拿到新句柄，无已 close 残留）。
+ *   （坏记录植入实验实证：诊断精确点名 table+key）；
+ * - **运行时** fail-loud 走接口归因（六类），不炸插件；
+ * - close 挂 ctx.effect disposer（卸载时释放 domain；重装实验实证）；
+ * - 句柄经 getDomainHandle() 取用（模块级）；Remote 服务经 ctx.plugin 注册。
+ *
+ * Remote 服务（手写 JS 无装饰器——手动复刻装饰器 marker：
+ * Typert 读 prototype 的 '@deepseek-ai/dsh-typert-protocol/remote-methods'
+ * 发现 @Remote 方法）。
  */
+import { Service } from '@deepseek-ai/cordis'
+import { TypertRemoteService } from '@deepseek-ai/dsh-typert-protocol'
 import { metaAgentSpec } from './src/shared/registry-schema.js'
 
 /** 当前 domain 句柄 promise（apply 运行后非空；M8 经 getDomainHandle() 取用）。 */
 let handlePromise = null
+
+/** M8/M9/M10 取 domain 句柄；未 open（apply 未运行/已卸载）时同步抛错。 */
+export function getDomainHandle() {
+  if (!handlePromise) {
+    throw new Error('meta_agent domain not opened (apply 未运行或已卸载)')
+  }
+  return handlePromise
+}
+
+/** Host→Client Remote 服务（@Remote 方法暴露给 Client RPC）。
+ * static inject：cordis inject 是 fiber-scoped——ctx.plugin(ShellApi) 创建的
+ * 子 fiber 不继承 apply 的 inject 声明——子 fiber 访问 ctx.sessionController
+ * /sessions/fs 必须自己声明（架构组 T2.4 真机修复）。
+ * 三个都加齐：createProject 链路依次访问 sessionController（create）→
+ * sessions（flush）→ fs（readAsset/listDir）——只加第一个后面还会依次报。 */
+class ShellApi extends TypertRemoteService {
+  static inject = ['sessionController', 'sessions', 'fs']
+
+  constructor(ctx) {
+    super(ctx, 'metaAgentShell')
+  }
+
+  /** 列表（注册表 + 每项目 state 摘要）。 */
+  async listProjects() {
+    const { listProjects: lp } = await import('./src/host/host-read.js')
+    return lp(this.ctx)
+  }
+
+  /**
+   * 新建项目（端到端编排：create → 轮询 state.md → appendRegistry）。
+   * @param input {cwd, config, projectName, onState?}
+   * onState：Client 传回调（Remote 回调参数）——三态 creating/detecting/success/failed。
+   */
+  async createProject(input) {
+    const { createProjectFlow } = await import('./src/pages/m6-session-launcher.js')
+    const { createProjectSession } = await import('./src/host/m10-sessions.js')
+    const { readAsset } = await import('./src/host/host-read.js')
+    const { appendRegistry } = await import('./src/host/m8-registry.js')
+    // Host 侧闭包绑定真 ctx——Client 不直接持有（Remote 调用时 this.ctx
+    // 永远是 Host 真 ctx；T2.4 修复轮 null ctx 问题的生产解）
+    const ctx = this.ctx
+    const readers = {
+      createSession: (c, i) => createProjectSession(c, i),
+      readAsset: (c, p, rel) => readAsset(c, p, rel),
+      appendRegistry: (r) => appendRegistry(r),
+    }
+    return createProjectFlow(ctx, input, readers, input?.onState)
+  }
+}
+
+// 手动复刻 @Remote 装饰器 marker（Typert 读 prototype 的
+// '@deepseek-ai/dsh-typert-protocol/remote-methods' 发现 Remote 方法——
+// 装饰器是编译期语法，手写 JS 直接 defineProperty）
+const REMOTE_METHOD_DESCRIPTOR = '@deepseek-ai/dsh-typert-protocol/remote-methods'
+Object.defineProperty(ShellApi.prototype, REMOTE_METHOD_DESCRIPTOR, {
+  value: {
+    version: 1,
+    methods: [
+      { method: 'listProjects', invocation: { kind: 'direct' } },
+      { method: 'createProject', invocation: { kind: 'direct' } },
+    ],
+  },
+  configurable: true,
+})
 
 export const inject = ['storageDomain']
 
@@ -30,12 +96,6 @@ export async function apply(ctx) {
   ctx.effect(() => async () => {
     await handle.close().catch(() => {})
   }, 'meta-agent-shell: meta_agent domain lifecycle')
-}
-
-/** M8/M9/M10 取 domain 句柄；未 open（apply 未运行/已卸载）时同步抛错。 */
-export function getDomainHandle() {
-  if (!handlePromise) {
-    throw new Error('meta_agent domain not opened (apply 未运行或已卸载)')
-  }
-  return handlePromise
+  // Remote 服务注册（ctx.plugin——Typert Gateway 发现 @Remote 方法）
+  ctx.plugin(ShellApi)
 }
