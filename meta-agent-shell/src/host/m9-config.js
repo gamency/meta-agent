@@ -35,10 +35,13 @@ function failure(code, message, detail) {
  */
 export async function writeConfig(ctx, projectPath, config) {
   if (!ctx?.fs?.resolve || typeof ctx.fs.writeText !== 'function') {
-    return failure('read-failed', 'ctx.fs 不可用（resolve/writeText 缺失）')
+    // 写接口用写侧码（§3.1 写侧）——ctx.fs 不可用 → write-failed（不是读侧码 read-failed）
+    return failure('write-failed', 'ctx.fs 不可用（resolve/writeText 缺失）')
   }
-  // 1. 写前校验（必填缺失 → schema-rejected，不写）
-  const missing = REQUIRED_KEYS.filter((k) => config?.[k] === undefined)
+  // 1. 写前校验（必填缺失 → schema-rejected，不写）——检查与 parseConfig 的
+  //    field-missing 一致（undefined || null || ''，roundtrip 对称性）
+  const missing = REQUIRED_KEYS.filter((k) =>
+    config?.[k] === undefined || config?.[k] === null || config?.[k] === '')
   if (missing.length > 0) {
     return failure('schema-rejected', `配置写前校验拒绝：缺必填字段 ${missing.join('/')}`)
   }
@@ -59,8 +62,12 @@ export async function writeConfig(ctx, projectPath, config) {
     await ctx.fs.writeText(target, json)
     return { ok: true, data: { path: CONFIG_REL_PATH } }
   } catch (e) {
+    // sandbox-denied 优先查 e.code（S1 实证 code = FS_SANDBOX_DENIED）——
+    // 只查 message 会漏「只设 code 不设 message」的实现；去掉宽泛 /sandbox/i
+    // 兜底（会误匹配任何含 sandbox 字样的消息）
+    const code = e?.code
     const msg = String(e?.message ?? e)
-    if (/FS_SANDBOX_DENIED|sandbox denied|sandbox/i.test(msg)) {
+    if (code === 'FS_SANDBOX_DENIED' || /FS_SANDBOX_DENIED|sandbox denied/i.test(msg)) {
       return failure('sandbox-denied', 'workspace 外写被沙箱拒（bootstrap-config 在 docs/ 内，不应发生——精确上报）', msg.slice(0, 120))
     }
     return failure('write-failed', `配置写入失败：${msg.slice(0, 120)}`)

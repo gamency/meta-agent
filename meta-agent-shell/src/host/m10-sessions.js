@@ -1,18 +1,109 @@
 /**
- * M10 会话创建服务（Host 侧）——落地文件。
- * 批次：T2.3。依赖：ctx.sessionController / ctx.sessions（S4 结论）。
+ * M10 会话创建服务（Host 侧）——T2.3 实现。
  *
- * 职责（技术设计文档 §2）：createProjectSession / openNodeSession。
- * 实现（§3.3，S4 定稿）：sessionController.create → resolveAgent →
- *   agent.followup(createUserMessage) → sessions.flush。
- * 初始 prompt 含结构化块 <!--meta-agent-config {json}-->（D10）。
+ * 契约（技术设计文档 §3.3，S4 实证定稿）：
+ * - **不是 ctx.sessions.create**——真实通道：
+ *   sessionController.create({sessionId?, workspaceId?|cwd}) →
+ *   resolveAgent(sessionId) → agent.followup(createUserMessage(
+ *   {content:[{type:'text',text:prompt}]})) → sessions.flush(agent.session)
+ *   （**不 flush 不持久化**）；
+ * - **结构化 prompt**：`<!--meta-agent-config {json}-->` 注释块（S4 实证完整
+ *   到达、可解析），不用纯自然语言；
+ * - **失败路径透传**：S4 实证失败在 mkdir 阶段报错（EACCES mkdir ...，
+ *   非静默挂起）——M10 透传错误，不吞；
+ * - **选 sessionController.create 不选 agents.create**：产品级入口
+ *   （进侧栏列表、可 resume），preset/workspace 放置语义一致；
+ * - **运行时 fail-loud 走接口归因**（不抛到 apply——M1 收窄应用）。
  *
- * TODO(T2.3)：两个接口实现；失败路径明确错误（F4，非静默挂起）。
+ * 归因码（§3.1）：create 失败透传其错误（F4 三态：创建中/成功/失败）；
+ * 结构化块到达确认（可选 followup 回执校验，T2.4 串联时做）。
  */
-export async function createProjectSession() {
-  throw new Error('M10 createProjectSession: 桩未实现（T2.3）')
+import { createUserMessage } from '@deepseek-ai/dsh-llm'
+
+/** 结构化配置块（§3.3，D10）。 */
+function structuredPrompt(config) {
+  return [
+    '请按下面的结构化配置块执行 bootstrap，并原样回显该 JSON 块以确认收到：',
+    `<!--meta-agent-config ${JSON.stringify(config)}-->`,
+  ].join('\n')
 }
 
-export async function openNodeSession() {
-  throw new Error('M10 openNodeSession: 桩未实现（T2.3）')
+/**
+ * createProjectSession：新建项目会话（Fresh 路径）。
+ * @param ctx Host ctx（sessionController/sessions 注入）
+ * @param input {cwd?, workspaceId?, sessionId?, config}
+ * @returns 成功 {ok:true, data:{sessionId, agentPreset}}；失败归因信封（不抛）
+ */
+export async function createProjectSession(ctx, input = {}) {
+  const { cwd, workspaceId, sessionId, config } = input
+  if (!ctx?.sessionController?.create || !ctx?.sessionController?.resolveAgent) {
+    return { ok: false, code: 'read-failed', message: 'sessionController 不可用（create/resolveAgent 缺失）' }
+  }
+  let controller, sessions
+  try {
+    controller = ctx.sessionController
+    sessions = ctx.sessions
+  } catch {
+    return { ok: false, code: 'read-failed', message: 'sessionController/sessions 不可用' }
+  }
+  if (!sessions?.flush) {
+    return { ok: false, code: 'write-failed', message: 'sessions.flush 缺失（不 flush 不持久化）' }
+  }
+  let created
+  try {
+    // 1. create（放置：workspaceId 或 cwd；S4 实证返回 {sessionId, agentPreset}）
+    created = await controller.create({
+      ...(sessionId ? { sessionId } : {}),
+      ...(workspaceId ? { workspaceId } : {}),
+      ...(cwd ? { cwd } : {}),
+    })
+  } catch (e) {
+    // 失败透传（S4：mkdir 阶段 EACCES 等——不吞）
+    return { ok: false, code: 'read-failed', message: `会话创建失败：${String(e?.message ?? e).slice(0, 160)}`, detail: String(e?.message ?? e).slice(0, 160) }
+  }
+  const sid = created?.sessionId ?? created?.id
+  if (!sid) {
+    return { ok: false, code: 'parse-failed', message: '会话创建返回无 sessionId', detail: JSON.stringify(created).slice(0, 160) }
+  }
+  let agent
+  try {
+    // 2. resolveAgent → agent handle
+    const found = await controller.resolveAgent(sid)
+    agent = found && !('error' in found) ? found.agent : null
+  } catch (e) {
+    return { ok: false, code: 'read-failed', message: `resolveAgent 失败：${String(e?.message ?? e).slice(0, 120)}` }
+  }
+  if (!agent) {
+    return { ok: false, code: 'read-failed', message: '无法获取 agent handle（resolveAgent 返回错误）' }
+  }
+  try {
+    // 3. followup 投结构化 prompt（D10）——**必须 await**（异步抛错否则逃过 catch）
+    await agent.followup(createUserMessage({
+      content: [{ type: 'text', text: structuredPrompt(config ?? {}) }],
+      source: { kind: 'user' },
+    }))
+  } catch (e) {
+    return { ok: false, code: 'write-failed', message: `followup 投指令失败：${String(e?.message ?? e).slice(0, 120)}` }
+  }
+  try {
+    // 4. flush（不 flush 不持久化）
+    await sessions.flush(agent.session)
+  } catch (e) {
+    return { ok: false, code: 'write-failed', message: `sessions.flush 失败：${String(e?.message ?? e).slice(0, 120)}` }
+  }
+  return { ok: true, data: { sessionId: sid, agentPreset: created?.agentPreset ?? null } }
+}
+
+/**
+ * openNodeSession：打开节点会话（prompt 只含「打开节点」指令，不含裁决——§3.3）。
+ */
+export async function openNodeSession(ctx, input = {}) {
+  const { projectPath, nodeId } = input
+  if (!projectPath || nodeId === undefined) {
+    return { ok: false, code: 'read-failed', message: 'openNodeSession 需要 projectPath + nodeId' }
+  }
+  return createProjectSession(ctx, {
+    cwd: projectPath,
+    config: { action: 'open-node', nodeId },
+  })
 }

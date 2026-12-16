@@ -299,6 +299,8 @@ const registryRecord = z.object({
 
 **bootstrap-config 写入方澄清（批次 2 开工前定）**：初始写入 = **会话内 agent**（bootstrap 写 scaffold/state/config 三件）；**M9 writeConfig 只写「修正」**（bootstrap 后用户改配置的覆盖式更新）——PRD §9「外壳可写 bootstrap 配置」按此口径理解为修正写，不与 agent 初始写双写冲突。M9 读（readConfig，T1.2 已实现）+ 修正写（writeConfig，T2.2）。
 
+**项目创建成功检测机制（定案：轮询）**：外壳侧轮询 `readAsset('docs/state.md')` 反复读到 `ok:true` 为止（bootstrap agent 写出 state.md 的信号），**超时 120s 转失败态**（F5）；可选会话事件加速（dsh session/event 机制）——**T2.4 串联用此机制，别临时发明**。
+
 ### 5.2 新建 Takeover 项目
 
 ```
@@ -414,7 +416,7 @@ agent 产 gates evidence+verdict json → 外壳 readAsset(gates/) → M7 解析
 | M7 解析层（纯函数） | `meta-agent-shell/src/shared/m7-parse.js` | 共享（解析层） | T1.1 | ✅ 实现 + 单测 13/13（真实 fixture；parseState/parseConfig/parseScaffold；PRD 组定义） |
 | M8 注册表服务 | `meta-agent-shell/src/host/m8-registry.js`（+ `src/shared/registry-schema.js` 打破循环依赖） | Host 侧开发 | T2.1 | ✅ 实现 + 单测（schema.parse 前置、重复 key 拒绝、写失败归因信封不抛） |
 | M9 配置服务 | `meta-agent-shell/src/host/m9-config.js` | Host 侧开发 | T2.2 | ✅ 实现 + 单测（writeConfig 覆盖式修正写、写前校验、roundtrip 对称） |
-| M10 会话创建服务 | `meta-agent-shell/src/host/m10-sessions.js` | Host 侧开发 | T2.3 | 桩（TODO 头注） |
+| M10 会话创建服务 | `meta-agent-shell/src/host/m10-sessions.js` | Host 侧开发 | T2.3 | ✅ 实现 + 单测（S4 通道、结构化 prompt、失败透传、flush） |
 | M11 审计只读消费 | `meta-agent-shell/src/pages/m11-audit.js` | Client 侧开发 | T3.1 | 桩（TODO 头注） |
 
 **bundle 结构约定**：

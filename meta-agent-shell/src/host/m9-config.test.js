@@ -59,12 +59,32 @@ test('writeConfig：缺必填字段 → schema-rejected（不写）', async () =
   assert.match(empties.message, /schema\/delivery\/complexity/)
 })
 
-test('writeConfig：sandbox-denied（FS_SANDBOX_DENIED，F9）', async () => {
+test('writeConfig：缺必填字段（null/空串也算缺——与 parseConfig 一致）→ schema-rejected 不写', async () => {
+  const store = new Map()
+  const nullDelivery = { ...fullConfig, delivery: null }
+  const r = await writeConfig({ fs: fakeFs(store) }, '/p', nullDelivery)
+  assert.equal(r.ok, false)
+  assert.equal(r.code, 'schema-rejected')
+  assert.equal(store.size, 0) // 没写
+  const emptyStr = { ...fullConfig, complexity: '' }
+  const r2 = await writeConfig({ fs: fakeFs(store) }, '/p', emptyStr)
+  assert.equal(r2.code, 'schema-rejected')
+})
+
+test('writeConfig：sandbox-denied（FS_SANDBOX_DENIED，F9）——code 与 message 双查', async () => {
+  // message 含码（现有路径）
   const r = await writeConfig(
     { fs: fakeFs(new Map(), 'FS_SANDBOX_DENIED: workspace 外写被拒') }, '/p', fullConfig)
   assert.equal(r.ok, false)
   assert.equal(r.code, 'sandbox-denied')
   assert.match(r.message, /沙箱拒/)
+  // code-only（只设 code 不设 message）——优先查 e.code 的路径
+  const fs2 = {
+    resolve: async (p) => ({ targetKey: p }),
+    writeText: async () => { const e = new Error('denied'); e.code = 'FS_SANDBOX_DENIED'; throw e },
+  }
+  const r2 = await writeConfig({ fs: fs2 }, '/p', fullConfig)
+  assert.equal(r2.code, 'sandbox-denied')
 })
 
 test('writeConfig：其他 IO 失败 → write-failed（不抛）', async () => {
@@ -101,9 +121,9 @@ test('覆盖式写：第二次写覆盖第一次（修正语义）', async () =>
   assert.equal(rr.data.complexity, 'complex')
 })
 
-test('ctx.fs 不可用 → read-failed 归因（不抛）', async () => {
+test('ctx.fs 不可用 → write-failed 归因（写接口用写侧码，不借读侧码）', async () => {
   const r = await writeConfig({}, '/p', fullConfig)
   assert.equal(r.ok, false)
-  assert.equal(r.code, 'read-failed')
+  assert.equal(r.code, 'write-failed')
   assert.match(r.message, /ctx\.fs 不可用/)
 })
