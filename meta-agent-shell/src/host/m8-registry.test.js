@@ -87,13 +87,25 @@ test('appendRegistry：句柄不可用（getDomainHandle 抛）→ domain-closed
   assert.equal(r.code, 'domain-closed')
 })
 
-test('readRegistry：句柄抛错 → domain-closed 信封', async () => {
-  const throwing = {
-    table: () => { throw new Error('closed') },
-  }
-  const r = await readRegistry(throwing)
+test('readRegistry：句柄不可用（getDomainHandle 抛，无 override）→ registry-unavailable 读侧码', async () => {
+  // 不传 override 且模块未 open——getDomainHandle 同步抛错 → registry-unavailable
+  // （依赖 index.js import 副作用：未 open 时 getDomainHandle 抛——行为由 M1 生命周期保证）
+  const r = await readRegistry()
   assert.equal(r.ok, false)
-  assert.equal(r.code, 'domain-closed')
+  assert.equal(r.code, 'registry-unavailable')
+})
+
+test('readRegistry：表读取失败 → read-failed 读侧码', async () => {
+  // keys() 存在后 readback 失败场景（如句柄半关闭）→ read-failed
+  const halfBroken = {
+    table: () => ({
+      keys: () => { throw new Error('table closed mid-read') },
+      get: () => undefined,
+    }),
+  }
+  const r = await readRegistry(halfBroken)
+  assert.equal(r.ok, false)
+  assert.equal(r.code, 'read-failed')
 })
 
 test('readRegistry：空表 → 空列表（未初始化 ≠ 错误）', async () => {

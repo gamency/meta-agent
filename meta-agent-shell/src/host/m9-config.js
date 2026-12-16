@@ -1,17 +1,71 @@
 /**
- * M9 配置服务（Host 侧）——落地文件。
- * 批次：T2.2。依赖：ctx.fs（S1 结论：resolve → writeText，workspace 内）。
+ * M9 配置服务（Host 侧）——T2.2 实现。
  *
- * 职责（技术设计文档 §2）：读/写 bootstrap-config.json（ctx.fs，workspace 内）。
- * 接口（§3.2）：writeConfig(projectPath, config) / readConfig(projectPath)。
- *
- * TODO(T2.2)：fs.resolve(path) 得 FsTarget → writeText(target, json)；
- * 覆盖式写前校验必填字段；workspace 外写返回 FS_SANDBOX_DENIED 并上报（F9）。
+ * 契约（技术设计文档 §3.2，T2.2）：
+ * - **writeConfig 是「修正」写**——初始写入 = 会话内 agent（bootstrap 写
+ *   scaffold/state/config），M9 只写 bootstrap 后用户改配置的覆盖式更新
+ *   （防双写冲突，澄清定案见 §5.1）；T2.4 别把 M9 当初始写入用；
+ * - 不走 domain（bootstrap-config 在 workspace docs/ 下，走 ctx.fs）——
+ *   不需要 getDomainHandle，与 M8 完全不同路径；
+ * - FsTarget opaque（S1 实证）：fs.resolve(path) → writeText(target, content)；
+ * - **写前校验必填**（§3.4 key 契约：必填 schema/delivery/complexity/
+ *   memory/skills/constitution/pipeline；条件 intake/docPath/methodologyVersion
+ *   Fresh 可缺）——缺失 → schema-rejected 不写；
+ * - 归因码（§3.1 写侧）：schema-rejected / sandbox-denied（FS_SANDBOX_DENIED，
+ *   F9）/ write-failed（其他 IO 失败）——**不抛到 apply**（运行时 fail-loud
+ *   走接口归因）；
+ * - 与 readConfig 对称（host-read.js）：签名 writeConfig(ctx, projectPath, config)
+ *   → {ok:true, data:{path}} / {ok:false, code, message, detail?}。
  */
-export async function writeConfig() {
-  throw new Error('M9 writeConfig: 桩未实现（T2.2）')
+import { parseConfig } from '../shared/m7-parse.js'
+
+const CONFIG_REL_PATH = 'docs/bootstrap-config.json'
+
+/** 必填 key（§3.4 key 契约）。 */
+const REQUIRED_KEYS = ['schema', 'delivery', 'complexity', 'memory', 'skills', 'constitution', 'pipeline']
+
+/** 失败归因信封（§3.1 统一信封，读写共用）。 */
+function failure(code, message, detail) {
+  return { ok: false, code, message, detail: detail ?? message }
 }
 
-export async function readConfig() {
-  throw new Error('M9 readConfig: 桩未实现（T2.2）')
+/**
+ * writeConfig：覆盖式修正写 bootstrap-config.json。
+ * @returns 成功 {ok:true, data:{path}}；失败归因信封（不抛）。
+ */
+export async function writeConfig(ctx, projectPath, config) {
+  if (!ctx?.fs?.resolve || typeof ctx.fs.writeText !== 'function') {
+    return failure('read-failed', 'ctx.fs 不可用（resolve/writeText 缺失）')
+  }
+  // 1. 写前校验（必填缺失 → schema-rejected，不写）
+  const missing = REQUIRED_KEYS.filter((k) => config?.[k] === undefined)
+  if (missing.length > 0) {
+    return failure('schema-rejected', `配置写前校验拒绝：缺必填字段 ${missing.join('/')}`)
+  }
+  // 2. fs.resolve → writeText（FsTarget opaque，不传裸路径）
+  let target
+  try {
+    target = await ctx.fs.resolve(`${projectPath}/${CONFIG_REL_PATH}`)
+  } catch (e) {
+    return failure('write-failed', `路径解析失败：${String(e?.message ?? e).slice(0, 120)}`)
+  }
+  let json
+  try {
+    json = JSON.stringify(config, null, 2)
+  } catch (e) {
+    return failure('schema-rejected', `配置序列化失败：${String(e?.message ?? e).slice(0, 120)}`)
+  }
+  try {
+    await ctx.fs.writeText(target, json)
+    return { ok: true, data: { path: CONFIG_REL_PATH } }
+  } catch (e) {
+    const msg = String(e?.message ?? e)
+    if (/FS_SANDBOX_DENIED|sandbox denied|sandbox/i.test(msg)) {
+      return failure('sandbox-denied', 'workspace 外写被沙箱拒（bootstrap-config 在 docs/ 内，不应发生——精确上报）', msg.slice(0, 120))
+    }
+    return failure('write-failed', `配置写入失败：${msg.slice(0, 120)}`)
+  }
 }
+
+/** readConfig 的对称性入口（透传 host-read 的 readConfig——单测 roundtrip 用）。 */
+export { readConfig } from '../host/host-read.js'

@@ -19,7 +19,7 @@ import { registryRecordSchema } from '../shared/registry-schema.js'
 import { getDomainHandle } from '../../index.js'
 
 /** 写归因信封（§3.1 写侧码）。 */
-function writeFailure(code, message, detail) {
+function failure(code, message, detail) {
   return { ok: false, code, message, detail: detail ?? message }
 }
 
@@ -35,45 +35,47 @@ export async function appendRegistry(record, handleOverride) {
   try {
     parsed = registryRecordSchema.parse(record)
   } catch (e) {
-    return writeFailure('schema-rejected', `登记被拒：${String(e?.message ?? e).slice(0, 120)}`)
+    return failure('schema-rejected', `登记被拒：${String(e?.message ?? e).slice(0, 120)}`)
   }
   // 2. 句柄（未 open → domain-closed 归因，不抛裸错）
   let handle
   try {
     handle = handleOverride ?? await getDomainHandle()
   } catch {
-    return writeFailure('domain-closed', 'meta_agent domain 未打开（apply 未运行或已卸载）')
+    return failure('domain-closed', 'meta_agent domain 未打开（apply 未运行或已卸载）')
   }
   // 3. 重复 key 拒绝（append-only 语义）
   let existing
   try {
     existing = handle.table('registry').get(parsed.id)
   } catch (e) {
-    return writeFailure('domain-closed', `句柄不可用：${String(e?.message ?? e).slice(0, 80)}`)
+    return failure('domain-closed', `句柄不可用：${String(e?.message ?? e).slice(0, 80)}`)
   }
   if (existing !== undefined) {
-    return writeFailure('duplicate-key', `项目已登记：${parsed.id}`)
+    return failure('duplicate-key', `项目已登记：${parsed.id}`)
   }
   // 4. put（写时拦截已前置——这里 put 不再做 schema 校验）
   try {
     await handle.table('registry').put(parsed.id, parsed)
     return { ok: true, data: { key: parsed.id } }
   } catch (e) {
-    return writeFailure('write-failed', `登记写入失败：${String(e?.message ?? e).slice(0, 120)}`)
+    return failure('write-failed', `登记写入失败：${String(e?.message ?? e).slice(0, 120)}`)
   }
 }
 
 /**
  * readRegistry：registry 表全量记录。
  * @param handleOverride 测试注入（生产省略）
- * @returns {ok:true, data: records[]}；句柄不可用 → domain-closed 信封（不抛）。
+ * @returns {ok:true, data: records[]}；失败用**读侧码**（§3.1 读侧总表）：
+ * 句柄不可用 → registry-unavailable（F1）；表读取失败 → read-failed。
+ * 写侧 domain-closed 留给 appendRegistry（写接口）。
  */
 export async function readRegistry(handleOverride) {
   let handle
   try {
     handle = handleOverride ?? await getDomainHandle()
   } catch {
-    return writeFailure('domain-closed', 'meta_agent domain 未打开（apply 未运行或已卸载）')
+    return failure('registry-unavailable', 'meta_agent domain 未打开（apply 未运行或已卸载）')
   }
   try {
     const table = handle.table('registry')
@@ -81,6 +83,6 @@ export async function readRegistry(handleOverride) {
     for (const key of table.keys()) records.push(table.get(key))
     return { ok: true, data: records }
   } catch (e) {
-    return writeFailure('domain-closed', `注册表读取失败：${String(e?.message ?? e).slice(0, 120)}`)
+    return failure('read-failed', `注册表读取失败：${String(e?.message ?? e).slice(0, 120)}`)
   }
 }

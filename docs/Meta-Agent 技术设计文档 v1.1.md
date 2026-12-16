@@ -413,7 +413,7 @@ agent 产 gates evidence+verdict json → 外壳 readAsset(gates/) → M7 解析
 | M6 会话发起器 | `meta-agent-shell/src/pages/m6-session-launcher.js` | Client 侧开发 | T2.4 | 桩（TODO 头注） |
 | M7 解析层（纯函数） | `meta-agent-shell/src/shared/m7-parse.js` | 共享（解析层） | T1.1 | ✅ 实现 + 单测 13/13（真实 fixture；parseState/parseConfig/parseScaffold；PRD 组定义） |
 | M8 注册表服务 | `meta-agent-shell/src/host/m8-registry.js`（+ `src/shared/registry-schema.js` 打破循环依赖） | Host 侧开发 | T2.1 | ✅ 实现 + 单测（schema.parse 前置、重复 key 拒绝、写失败归因信封不抛） |
-| M9 配置服务 | `meta-agent-shell/src/host/m9-config.js` | Host 侧开发 | T2.2 | 桩（TODO 头注） |
+| M9 配置服务 | `meta-agent-shell/src/host/m9-config.js` | Host 侧开发 | T2.2 | ✅ 实现 + 单测（writeConfig 覆盖式修正写、写前校验、roundtrip 对称） |
 | M10 会话创建服务 | `meta-agent-shell/src/host/m10-sessions.js` | Host 侧开发 | T2.3 | 桩（TODO 头注） |
 | M11 审计只读消费 | `meta-agent-shell/src/pages/m11-audit.js` | Client 侧开发 | T3.1 | 桩（TODO 头注） |
 

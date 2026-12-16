@@ -1,0 +1,6 @@
+{"step":"open_zod_schema","ts":"2026-12-16T04:19:26.976Z","ok":true}
+{"step":"put","ts":"2026-12-16T04:19:33.362Z","ok":true}
+{"step":"table_methods","ts":"2026-12-16T04:19:33.362Z","methods":["constructor","get","entries","keys","size","put","delete","deleteMany","update","emitPut","emitDeleted","host","tableName","records"]}
+{"step":"enumeration_probes","ts":"2026-12-16T04:19:33.364Z","probes":{"keys":["p1","p2"],"entries":[["p1","p1"],["p2","p2"]],"values":"ERR: table[m] is not a function","list":"ERR: table[m] is not a function","all":"ERR: table[m] is not a function","toArray":"ERR: table[m] is not a function"}}
+{"step":"readback","ts":"2026-12-16T04:19:33.364Z","ok":true,"id":"p1"}
+{"step":"done","ts":"2026-12-16T04:19:33.364Z"}
