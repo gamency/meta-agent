@@ -37,8 +37,12 @@ window.__ModuleLoader__.load({
         callHost('listProjects', {})
           .then((r) => {
             if (cancelled) return
-            if (r?.ok) setProjects(r.data?.projects ?? [])
-            else setError(r?.code ?? 'unknown')
+            // gateway 双层信封：RPC 响应 {ok, value:<方法返回值>}——方法返回
+            // {ok:true, data:{projects}} → 数据在 r.value.data（不是 r.data——
+            // T2.4 真机：列表空根因）
+            const payload = r?.value ?? r
+            if (payload?.ok) setProjects(payload.data?.projects ?? [])
+            else setError(payload?.code ?? 'unknown')
           })
           .catch((e) => {
             if (!cancelled) setError(String(e?.message ?? e)) // RPC 异常——分类渲染
@@ -101,15 +105,17 @@ window.__ModuleLoader__.load({
             memory: true, skills: true, constitution: true, pipeline: true,
           },
         })
-          if (r?.ok) {
+          // gateway 双层信封（同 listProjects）：数据在 r.value
+          const payload = r?.value ?? r
+          if (payload?.ok) {
             setState('success')
             setMsg(`项目已登记：${name}`)
             onCreated?.() // 刷新列表
           } else {
-            // 真实响应可见（不再只显示 fallback 文案）——r.message 为空时
+            // 真实响应可见（不再只显示 fallback 文案）——payload.message 为空时
             // 显示原始响应，暴露 RPC 实际返回形状
             setState('failed')
-            setMsg(r?.message ?? `创建失败：${JSON.stringify(r).slice(0, 120)}`)
+            setMsg(payload?.message ?? `创建失败：${JSON.stringify(payload).slice(0, 120)}`)
           }
         } catch (err) {
           setState('failed'); setMsg(String(err?.message ?? err))
