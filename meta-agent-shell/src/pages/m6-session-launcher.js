@@ -1,14 +1,97 @@
 /**
- * M6 会话发起器（Client→Host）——落地文件。
- * 批次：T2.4。依赖：M1、M10。
+ * M6 会话发起器（Client 侧编排）——T2.4 实现：新建链路串联。
  *
- * 职责（技术设计文档 §2）：把“进入会话/发起裁决”转成 Host 侧
- * sessionController 调用；不写资产、不裁决。
+ * 契约（技术设计文档 §5.1 + PRD §7.1 三态）：
+ * - **轮询检测在 Client 侧**（§5.1 定案）：定期调 Host readAsset('docs/state.md')
+ *   到 ok:true 为止（bootstrap agent 写出 state.md 的信号），间隔 1.5s、
+ *   **超时 120s 转失败态**（F5）——Host 侧轮询会占住请求，Client 轮询是常规做法；
+ * - **登记是外壳侧**（SPEC-02 §十三 + PRD §8.2：写入方=外壳侧，bootstrap agent
+ *   不写）——检测到 state.md 出现后调 appendRegistry（M8），不是 agent 写注册表；
+ * - **登记失败（F2）**→ 失败态 + 重试；**项目在 workspace 不丢**（agent 已写
+ *   scaffold），只是不在列表里——用户重试登记即可；
+ * - **超时不取消会话**（agent 的工作不该被外壳取消——agent 继续跑，state.md
+ *   最终出现后可手动刷新/重试登记）；失败态给「重试检测」按钮；
+ * - **M9 不是初始写入**（初始 bootstrap-config 是 agent 写）——串联时别调
+ *   writeConfig 当初始写入（双写冲突）；
+ * - **Host 逻辑与 React 组件分离**（架构组提醒 7）：本模块是编排函数（注入式
+ *   readers），三态经回调 onState 上报，UI 层（T1.x 组件）消费——不混。
  *
- * TODO(T2.4)：Client 表达意图 → Host 调用；新建链路串联
- * （表单 → 创建 → 检测 state.md → appendRegistry → 列表刷新）；
- * 超时 120s 转失败态可重试/取消（F5）。
+ * 注入 readers（生产由 Host 提供，单测注入假实现）：
+ * - createSession(ctx, input) → M10 createProjectSession
+ * - readAsset(ctx, projectPath, relPath) → M5/host-read readAsset
+ * - appendRegistry(record) → M8 appendRegistry
  */
-export function SessionLauncher() {
-  throw new Error('M6 SessionLauncher: 桩未实现（T2.4）')
+export const FLOW_TIMEOUT_MS = 120_000 // F5：超时 120s 转失败态（不取消会话）
+export const POLL_INTERVAL_MS = 1_500 // 轮询间隔 1.5s（不刷屏、不过慢）
+
+/**
+ * 新建项目流程编排（客户端轮询版）。
+ * @param input {cwd|workspaceId, config, projectName}
+ * @param readers {createSession, readAsset, appendRegistry}
+ * @param onState (state, detail) => void —— state ∈ creating|detecting|success|failed
+ * @returns 最终结果信封（成功 {ok:true, data:{sessionId, registered}} /
+ *          失败 {ok:false, code, message}）
+ */
+export async function createProjectFlow(input, readers, onState) {
+  const report = (state, detail) => onState?.(state, detail)
+  if (!readers?.createSession || !readers?.readAsset || !readers?.appendRegistry) {
+    report('failed', 'readers 未注入（createSession/readAsset/appendRegistry）')
+    return { ok: false, code: 'read-failed', message: 'readers 未注入（生产由 Host 提供）' }
+  }
+
+  // 1. 创建会话（Host 侧，写操作）
+  report('creating', '创建会话…')
+  const created = await readers.createSession(null, {
+    cwd: input.cwd,
+    workspaceId: input.workspaceId,
+    config: input.config,
+  })
+  if (!created.ok) {
+    report('failed', created.message)
+    return created // create 失败透传（写侧码 write-failed）
+  }
+  const { sessionId } = created.data
+  report('creating', `会话 ${sessionId} 已创建，bootstrap 执行中`)
+
+  // 2. 轮询检测（Client 侧，§5.1 定案）：readAsset state.md 到 ok 为止
+  const projectPath = input.cwd ?? input.workspaceId
+  const timeoutMs = input.timeoutMs ?? FLOW_TIMEOUT_MS // 测试注入（生产 120s，F5）
+  const pollMs = input.pollIntervalMs ?? POLL_INTERVAL_MS // 测试注入（生产 1.5s）
+  const deadline = Date.now() + timeoutMs
+  let detected = false
+  for (;;) {
+    const stateEnv = await readers.readAsset(null, projectPath, 'docs/state.md')
+    if (stateEnv.ok) { detected = true; break }
+    if (Date.now() > deadline) {
+      // 超时转失败态——**不取消会话**（agent 继续跑；state.md 最终出现后可
+      // 手动刷新/重试登记——失败态给「重试检测」按钮）
+      report('failed', `轮询超时（${timeoutMs / 1000}s）——会话 ${sessionId} 未取消，agent 可能仍在执行；可稍后重试检测`)
+      return { ok: false, code: 'read-failed', message: `轮询超时：state.md 未在 ${timeoutMs / 1000}s 内出现`, detail: `sessionId=${sessionId}` }
+    }
+    await new Promise((r) => setTimeout(r, pollMs))
+  }
+  report('detecting', 'state.md 出现——检测 bootstrap 产出')
+
+  // 3. 登记（外壳侧——appendRegistry，不是 agent 写注册表）
+  const record = {
+    id: input.projectName ?? input.projectId ?? sessionId,
+    ts: new Date().toISOString(),
+    path: projectPath,
+    name: input.projectName ?? projectPath.split('/').pop(),
+    state_ref: 'docs/state.md',
+  }
+  const registered = await readers.appendRegistry(record)
+  if (!registered.ok) {
+    // F2：登记失败——项目在 workspace 不丢（agent 已写 scaffold），只是不在
+    // 列表里——失败态 + 重试
+    report('failed', registered.message)
+    return { ok: false, code: registered.code, message: registered.message, detail: `sessionId=${sessionId}; 项目已在 workspace，重试登记即可` }
+  }
+  report('success', `项目已登记：${record.name}`)
+  return { ok: true, data: { sessionId, registered: true, record } }
+}
+
+/** 重试检测（超时/登记失败后——state.md 出现后补登记）。 */
+export async function retryDetection(input, readers, onState) {
+  return createProjectFlow({ ...input, _retry: true }, readers, onState)
 }

@@ -51,10 +51,11 @@ test('createProjectSession：create → resolveAgent → followup → flush 全�
   assert.match(text, /"delivery":\s*"web"/) // JSON 块完整
 })
 
-test('createProjectSession：create 失败 → 透传（不吞）', async () => {
+test('createProjectSession：create 失败 → 写侧码 write-failed（透传不吞）', async () => {
   const { ctx } = fakeCtx({ createThrow: 'EACCES: mkdir /w/new' })
   const r = await createProjectSession(ctx, { cwd: '/w/new', config })
   assert.equal(r.ok, false)
+  assert.equal(r.code, 'write-failed') // create 是写操作——写侧码（不是读侧码）
   assert.match(r.message, /EACCES: mkdir/) // S4：mkdir 阶段报错透传
 })
 
@@ -89,16 +90,16 @@ test('createProjectSession：flush 失败 → write-failed（不 flush 不持久
   assert.match(r.message, /sessions.flush 失败/)
 })
 
-test('createProjectSession：sessionController/sessions 缺失 → 诚实失败', async () => {
+test('createProjectSession：sessionController/sessions 缺失 → write-failed（写操作做不了）', async () => {
   const r = await createProjectSession({}, { cwd: '/w/new', config })
   assert.equal(r.ok, false)
-  assert.equal(r.code, 'read-failed')
+  assert.equal(r.code, 'write-failed') // sessionController 不可用 = 写操作做不了
   assert.match(r.message, /sessionController 不可用/)
   const r2 = await createProjectSession({ sessionController: { create: async () => ({}), resolveAgent: async () => ({}) } }, { cwd: '/w/new', config })
   assert.equal(r2.code, 'write-failed') // sessions.flush 缺失
 })
 
-test('createProjectSession：create 返回无 sessionId → parse-failed', async () => {
+test('createProjectSession：create 返回无 sessionId → write-failed（写操作返回不合契约）', async () => {
   const ctx = {
     sessionController: {
       create: async () => ({}),
@@ -108,7 +109,16 @@ test('createProjectSession：create 返回无 sessionId → parse-failed', async
   }
   const r = await createProjectSession(ctx, { cwd: '/w/new', config })
   assert.equal(r.ok, false)
-  assert.equal(r.code, 'parse-failed')
+  assert.equal(r.code, 'write-failed') // create 写操作返回不合契约——写侧码
+})
+
+test('openNodeSession：参数缺失 → schema-rejected（写操作参数不合契约）', async () => {
+  const { ctx } = fakeCtx()
+  const r = await openNodeSession(ctx, { projectPath: '/w/p' }) // 缺 nodeId
+  assert.equal(r.ok, false)
+  assert.equal(r.code, 'schema-rejected')
+  const r2 = await openNodeSession(ctx, { nodeId: 5 }) // 缺 projectPath
+  assert.equal(r2.code, 'schema-rejected')
 })
 
 test('openNodeSession：prompt 带打开节点指令（不含裁决）', async () => {

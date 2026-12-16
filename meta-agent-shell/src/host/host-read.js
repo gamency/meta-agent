@@ -73,11 +73,14 @@ export async function listDir(ctx, projectPath, relDir) {
 
 /** readRegistry：委托 M8（T2.1）；现返回 F1 信封（M8 落地后替换）。
  * TODO(T2.1)：catch 收窄——M8 未实现（module not found/桩 throw）→ registry-unavailable；
- * M8 运行时报错（schema 校验等）→ 透传其归因码，不一律 registry-unavailable。 */
+ * M8 运行时报错（schema 校验等）→ 透传其归因码，不一律 registry-unavailable。
+ * M8 的 readRegistry 返回归因信封（不抛）——此处解包直通。 */
 export async function readRegistry(ctx) {
   try {
     const { readRegistry: m8Read } = await import('./m8-registry.js')
-    return { ok: true, data: await m8Read() }
+    const result = await m8Read()
+    // M8 返回归因信封（{ok:false, code}）——直通，不双层包装
+    return result.ok ? { ok: true, data: result.data } : result
   } catch (e) {
     return {
       ok: false,
@@ -88,10 +91,46 @@ export async function readRegistry(ctx) {
   }
 }
 
-/** listProjects：注册表 + 每项目 state 摘要（依赖 M8，T2.1 落地）。 */
+/** listProjects：注册表 + 每项目 state 摘要（T2.4 填实——T1.3 列表视图模型）。
+ * readRegistry（S6 真机验证：keys() 可用 + zod 兼容）→ 每项目 readAsset
+ * state.md → parseState → 摘要（currentStep/nodeTitle/state/progress）。
+ * 部分失败：可用项目 + 失败项目归因（§3.1）。 */
 export async function listProjects(ctx) {
   const reg = await readRegistry(ctx)
-  if (!reg.ok) return reg
-  // TODO(T2.1)：每项目 state 摘要（readAsset + parseState 聚合）。
-  return { ok: true, data: { projects: [], summaries: [] } }
+  if (!reg.ok) return reg // registry-unavailable / read-failed 信封直通
+  const { parseState } = await import('../shared/m7-parse.js')
+  const projects = []
+  const missing = []
+  for (const record of reg.data) {
+    const stateEnv = await readAsset(ctx, record.path, 'docs/state.md')
+    if (!stateEnv.ok) {
+      missing.push({ code: stateEnv.code, field: `${record.path}/docs/state.md`, detail: stateEnv.message })
+      projects.push({
+        id: record.id, name: record.name, path: record.path,
+        currentStep: null, nodeTitle: null, state: 'empty',
+        groupState: 'empty', progress: { done: 0, total: 0 },
+        token: null, createdAt: record.ts, completedAt: null, lastDelivered: null,
+      })
+      continue
+    }
+    const parsed = parseState({ text: stateEnv.data.text, exists: true, context: { currentStep: 0 } })
+    const nodes = parsed.ok ? parsed.data.nodes : []
+    const current = nodes.find((n) => n.fiveState === 'in_progress') ?? nodes.find((n) => n.fiveState === 'completed') ?? nodes[0]
+    const groups = parsed.ok ? parsed.data.groups : []
+    const group = groups.find((g) => g.stages?.includes(current?.step)) ?? groups[0]
+    projects.push({
+      id: record.id, name: record.name, path: record.path,
+      currentStep: current?.step ?? null,
+      nodeTitle: current?.title ?? null,
+      projectState: current?.fiveState === 'completed' && nodes.length >= 10 ? 'completed' : (current?.fiveState ?? 'empty'),
+      nodeState: current?.fiveState ?? 'empty',
+      groupState: group?.state ?? 'empty',
+      progress: group?.progress ?? { done: 0, total: 0 },
+      token: null, // TODO(T3.1)：audit events.jsonl 统计
+      createdAt: record.ts,
+      completedAt: null, // TODO(T3.1)：完成时间
+      lastDelivered: null, // TODO：最近交付摘要
+    })
+  }
+  return { ok: true, data: { projects }, missing }
 }

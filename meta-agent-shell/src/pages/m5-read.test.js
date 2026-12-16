@@ -12,7 +12,7 @@ import { readFileSync } from 'node:fs'
 import { fileURLToPath } from 'node:url'
 import { dirname, join } from 'node:path'
 import { readProjectView } from './m5-read.js'
-import { readAsset, readConfig, listDir } from '../host/host-read.js'
+import { readAsset, readConfig, listDir, listProjects } from '../host/host-read.js'
 
 const HERE = dirname(fileURLToPath(import.meta.url))
 const FX = join(HERE, '..', 'shared', '__fixtures__')
@@ -208,6 +208,14 @@ test('readers.listDir 缺失 → read-failed 信封（定位到具体缺失—�
   assert.equal(view.ok, false)
   assert.equal(view.code, 'read-failed')
   assert.match(view.message, /readers\.listDir 缺失/)
+})
+
+test('listProjects（T2.4）：readRegistry 不可用 → registry-unavailable 直通（不伪装空列表）', async () => {
+  // readRegistry 走 M8 getDomainHandle（未 open → registry-unavailable）——
+  // listProjects 对注册表失败的直通：F1 不伪装成「没有项目」
+  const r = await listProjects({ fs: fakeFs() })
+  assert.equal(r.ok, false)
+  assert.equal(r.code, 'registry-unavailable')
 })
 
 test('Host readAsset：真实 fixture 读取成功', async () => {

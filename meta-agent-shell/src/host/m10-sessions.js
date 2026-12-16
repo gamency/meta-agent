@@ -15,8 +15,12 @@
  *   （进侧栏列表、可 resume），preset/workspace 放置语义一致；
  * - **运行时 fail-loud 走接口归因**（不抛到 apply——M1 收窄应用）。
  *
- * 归因码（§3.1）：create 失败透传其错误（F4 三态：创建中/成功/失败）；
- * 结构化块到达确认（可选 followup 回执校验，T2.4 串联时做）。
+ * **读写码纪律（固化防再犯）**：**按这一步是读还是写判，不按接口名判**——
+ * create/sessionController 不可用/返回不合契约 = 写操作 → 写侧码 write-failed；
+ * resolveAgent（读 agent handle）/读取失败 = 读操作 → 读侧码 read-failed。
+ * T2.2 修过「ctx.fs 不可用用读侧码」，T2.3 又犯——此注释固化。
+ *
+ * 归因码（§3.1）：写操作失败全用写侧码（write-failed）；读操作用 read-failed。
  */
 import { createUserMessage } from '@deepseek-ai/dsh-llm'
 
@@ -37,14 +41,15 @@ function structuredPrompt(config) {
 export async function createProjectSession(ctx, input = {}) {
   const { cwd, workspaceId, sessionId, config } = input
   if (!ctx?.sessionController?.create || !ctx?.sessionController?.resolveAgent) {
-    return { ok: false, code: 'read-failed', message: 'sessionController 不可用（create/resolveAgent 缺失）' }
+    // sessionController 不可用 = 写操作做不了 → 写侧码（不是读侧码）
+    return { ok: false, code: 'write-failed', message: 'sessionController 不可用（create/resolveAgent 缺失）' }
   }
   let controller, sessions
   try {
     controller = ctx.sessionController
     sessions = ctx.sessions
   } catch {
-    return { ok: false, code: 'read-failed', message: 'sessionController/sessions 不可用' }
+    return { ok: false, code: 'write-failed', message: 'sessionController/sessions 不可用' }
   }
   if (!sessions?.flush) {
     return { ok: false, code: 'write-failed', message: 'sessions.flush 缺失（不 flush 不持久化）' }
@@ -58,12 +63,13 @@ export async function createProjectSession(ctx, input = {}) {
       ...(cwd ? { cwd } : {}),
     })
   } catch (e) {
-    // 失败透传（S4：mkdir 阶段 EACCES 等——不吞）
-    return { ok: false, code: 'read-failed', message: `会话创建失败：${String(e?.message ?? e).slice(0, 160)}`, detail: String(e?.message ?? e).slice(0, 160) }
+    // create 是写操作——失败用写侧码（透传原因不吞）
+    return { ok: false, code: 'write-failed', message: `会话创建失败：${String(e?.message ?? e).slice(0, 160)}`, detail: String(e?.message ?? e).slice(0, 160) }
   }
   const sid = created?.sessionId ?? created?.id
   if (!sid) {
-    return { ok: false, code: 'parse-failed', message: '会话创建返回无 sessionId', detail: JSON.stringify(created).slice(0, 160) }
+    // create 写操作的返回不合契约 → 写侧码（不是读接口的内容解析失败）
+    return { ok: false, code: 'write-failed', message: '会话创建返回无 sessionId', detail: JSON.stringify(created).slice(0, 160) }
   }
   let agent
   try {
@@ -100,7 +106,8 @@ export async function createProjectSession(ctx, input = {}) {
 export async function openNodeSession(ctx, input = {}) {
   const { projectPath, nodeId } = input
   if (!projectPath || nodeId === undefined) {
-    return { ok: false, code: 'read-failed', message: 'openNodeSession 需要 projectPath + nodeId' }
+    // 参数不合契约（写操作参数校验）→ schema-rejected（写侧码，不是读侧码）
+    return { ok: false, code: 'schema-rejected', message: 'openNodeSession 需要 projectPath + nodeId' }
   }
   return createProjectSession(ctx, {
     cwd: projectPath,

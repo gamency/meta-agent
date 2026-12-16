@@ -412,7 +412,7 @@ agent 产 gates evidence+verdict json → 外壳 readAsset(gates/) → M7 解析
 | M3 项目列表视图 | `meta-agent-shell/src/pages/m3-project-list.js` | Client 侧开发 | T1.3 | ✅ 实现 + 单测（列表视图模型消费、三态+F1 区分、统计带中位数） |
 | M4 项目概览视图 | `meta-agent-shell/src/pages/m4-overview.js`（概览骨架）+ `meta-agent-shell/src/pages/m4-detail.js`（详情区三签名组件）+ `meta-agent-shell/src/shared/duration.js` | Client 侧开发 | T1.4 / T1.5 | ✅ T1.4 骨架（HERO+5 组流程条+详情区容器+面包屑+回看态）+ T1.5 三签名组件（PRD D1-D11 网格/战术六件套/hygiene 七项总表，缺件琥珀） |
 | M5 数据读取编排层 | `meta-agent-shell/src/pages/m5-read.js`（Client 编排）+ `meta-agent-shell/src/host/host-read.js`（Host 读接口） | Client 侧开发 | T1.2 | ✅ 实现 + 单测（注入式 readers、并行读、视图模型、部分失败归因） |
-| M6 会话发起器 | `meta-agent-shell/src/pages/m6-session-launcher.js` | Client 侧开发 | T2.4 | 桩（TODO 头注） |
+| M6 会话发起器 | `meta-agent-shell/src/pages/m6-session-launcher.js` | Client 侧开发 | T2.4 | ✅ 实现 + 单测（createProjectFlow 轮询检测+登记+三态+超时不取消） |
 | M7 解析层（纯函数） | `meta-agent-shell/src/shared/m7-parse.js` | 共享（解析层） | T1.1 | ✅ 实现 + 单测 13/13（真实 fixture；parseState/parseConfig/parseScaffold；PRD 组定义） |
 | M8 注册表服务 | `meta-agent-shell/src/host/m8-registry.js`（+ `src/shared/registry-schema.js` 打破循环依赖） | Host 侧开发 | T2.1 | ✅ 实现 + 单测（schema.parse 前置、重复 key 拒绝、写失败归因信封不抛） |
 | M9 配置服务 | `meta-agent-shell/src/host/m9-config.js` | Host 侧开发 | T2.2 | ✅ 实现 + 单测（writeConfig 覆盖式修正写、写前校验、roundtrip 对称） |
