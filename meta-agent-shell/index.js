@@ -55,6 +55,25 @@ class ShellApi extends TypertRemoteService {
   }
 
   /**
+   * 单项目概览（M5 readProjectView——切片 B：点卡进概览的数据源）。
+   * @param input {projectPath, currentStep}
+   * currentStep 与 listProjects 同一口径（断点）——两边算的步骤一致。
+   */
+  async readProjectView(input) {
+    const { readProjectView: rpc } = await import('./src/pages/m5-read.js')
+    const { readAsset } = await import('./src/host/host-read.js')
+    const { readConfig } = await import('./src/host/host-read.js')
+    const { listDir } = await import('./src/host/host-read.js')
+    const ctx = this.ctx
+    const readers = {
+      readAsset: (c, p, rel) => readAsset(c, p, rel),
+      readConfig: (c, p) => readConfig(c, p),
+      listDir: (c, p, dir) => listDir(c, p, dir),
+    }
+    return rpc({ projectPath: input?.projectPath, readers, context: { currentStep: input?.currentStep } })
+  }
+
+  /**
    * 新建项目（端到端编排：create → 轮询 state.md → appendRegistry）。
    * @param input {cwd, config, projectName, onState?}
    * onState：Client 传回调（Remote 回调参数）——三态 creating/detecting/success/failed。
@@ -87,6 +106,7 @@ Object.defineProperty(ShellApi.prototype, REMOTE_METHOD_DESCRIPTOR, {
     methods: [
       { method: 'listProjects', invocation: { kind: 'direct' } },
       { method: 'createProject', invocation: { kind: 'direct' } },
+      { method: 'readProjectView', invocation: { kind: 'direct' } },
     ],
   },
   configurable: true,

@@ -117,10 +117,13 @@ export async function listProjects(ctx) {
       ?? nodes[0]
     const groups = parsed.ok ? parsed.data.groups : []
     const group = groups.find((g) => g.stages?.includes(current?.step)) ?? groups[0]
-    // projectState：全部适用节点 completed（排除 not-applicable）才 completed——
-    // 不是 nodes.length（fixture 魔法数字会误判）
-    const allDone = nodes.length > 0 && nodes.every((n) =>
+    // projectState：step 14 completed（交付终点）或全部 15 节点适用 completed——
+    // 不是 nodes.every（单节点项目 step 0 completed 会被误判 completed——
+    // 团队 T2.4 评审：step14Done || fullDone）
+    const step14Done = nodes.find((n) => n.step === 14)?.fiveState === 'completed'
+    const fullDone = nodes.length >= 15 && nodes.every((n) =>
       n.fiveState === 'completed' || n.fiveState === 'not-applicable')
+    const allDone = step14Done || fullDone
     projects.push({
       id: record.id, name: record.name, path: record.path,
       currentStep: current?.step ?? null,

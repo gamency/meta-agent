@@ -85,8 +85,8 @@ window.__ModuleLoader__.load({
       }
     }
 
-    /** 项目列表面板（正式 M3 组件——五态/errorText/卡片/统计带）。 */
-    function ProjectListPanel({ callHost, refreshKey }) {
+    /** 项目卡 onClick → onSelect(projectPath)——切片 B：点卡进概览。 */
+    function ProjectListPanel({ callHost, refreshKey, onSelect }) {
       const [envelope, setEnvelope] = React.useState(null)
       React.useEffect(() => {
         let cancelled = false
@@ -150,6 +150,7 @@ window.__ModuleLoader__.load({
             const pct = c.progress.total > 0 ? Math.round((c.progress.done / c.progress.total) * 100) : 0
             return h('div', {
               key: c.id,
+              onClick: () => onSelect?.({ path: c.path, name: c.name, step: c.badge.step, state: c.badge.state }),
               style: {
                 padding: 12, marginBottom: 8, borderRadius: 8, cursor: 'pointer',
                 border: '1px solid var(--dsw-alias-border, #ddd)',
@@ -240,16 +241,173 @@ window.__ModuleLoader__.load({
         state === 'failed' && h('div', { style: { color: '#c00', marginTop: 8 } }, msg))
     }
 
-    /** 主面板（新建表单 + 正式 M3 列表——创建成功刷新列表）。 */
+    // === 正式 M4 概览组件契约（T1.4 内联——切片 B：点卡进概览）===
+
+    /** 概览三态（同构 T1.3 listViewState）。 */
+    function overviewState(envelope) {
+      if (!envelope || envelope.pending) return 'loading'
+      if (!envelope.ok) return 'error'
+      if (envelope.missing?.length) return 'partial'
+      return 'ok'
+    }
+
+    /** HERO 数据（当前组/节点/状态三件套）。 */
+    function heroFrom(data) {
+      const hero = data?.hero
+      if (!hero) return null
+      return {
+        groupId: hero.groupId ?? null,
+        groupTitle: hero.groupTitle ?? '—',
+        nodeStep: hero.nodeStep,
+        nodeTitle: hero.nodeTitle ?? '—',
+        state: hero.state ?? 'empty',
+        methodologyVersion: hero.methodologyVersion ?? null,
+        createdAt: hero.createdAt ?? null,
+      }
+    }
+
+    /** 项目概览面板（M4 契约——HERO + 5 组流程条 + 详情区容器占位）。 */
+    function OverviewPanel({ callHost, project, onBack }) {
+      const [envelope, setEnvelope] = React.useState(null)
+      React.useEffect(() => {
+        let cancelled = false
+        callHost('readProjectView', { projectPath: project.path, currentStep: project.step })
+          .then((r) => {
+            if (cancelled) return
+            const payload = r?.value ?? r
+            if (payload?.ok) setEnvelope(payload)
+            else setEnvelope({ ok: false, code: payload?.code ?? payload?.error?.code ?? 'unknown' })
+          })
+          .catch((e) => {
+            if (!cancelled) setEnvelope({ ok: false, code: String(e?.message ?? e) })
+          })
+      }, [callHost, project.path])
+      const state = overviewState(envelope)
+      // 面包屑：← 项目列表
+      const breadcrumb = h('div', {
+        style: { fontSize: 13, color: 'var(--dsw-alias-text-secondary, #888)', padding: '8px 12px' },
+      },
+        h('span', { onClick: onBack, style: { cursor: 'pointer' } }, '← 项目列表'),
+        h('span', null, ' / '),
+        h('strong', null, project.name))
+      if (state === 'loading' || envelope === null) {
+        return h('div', null, [breadcrumb, h('div', { style: { padding: 24 } }, '加载中…')])
+      }
+      if (state === 'error') {
+        return h('div', null, [breadcrumb,
+          h('div', { style: { padding: 48, textAlign: 'center' } },
+            h('h2', null, `概览加载失败（${envelope.code}）`),
+            h('button', { onClick: onBack, style: { marginTop: 12 } }, '← 返回项目列表'))])
+      }
+      const data = envelope.data
+      const hero = heroFrom(data)
+      const groups = data?.groups ?? []
+      const nodes = data?.nodes ?? []
+      const attribution = state === 'partial' && envelope.missing?.length
+        ? h('div', {
+            style: { padding: 8, fontSize: 12, color: '#888', background: '#fffbe6', borderRadius: 4, margin: '8px 12px' },
+          },
+          `部分数据不可用：${envelope.missing.map((m) => m.field ? `${m.code}(${m.field})` : m.code).join('、')}`)
+        : null
+      // HERO 卡
+      const heroCard = hero && h('div', {
+        style: {
+          padding: 16, margin: '8px 12px', borderRadius: 12,
+          background: 'var(--dsw-alias-surface-secondary, #f5f5f5)',
+        },
+      },
+        h('div', { style: { display: 'flex', justifyContent: 'space-between' } },
+          h('div', null,
+            h('div', { style: { fontSize: 13, color: '#888' } }, hero.groupTitle ?? '—'),
+            h('div', { style: { fontSize: 18, fontWeight: 600 } },
+              `步骤 ${hero.nodeStep ?? '—'} · ${hero.nodeTitle} · ${hero.state}`),
+            hero.methodologyVersion
+              ? h('div', { style: { fontSize: 12, color: '#888', marginTop: 4 } },
+                  `方法论 ${hero.methodologyVersion}`)
+              : null,
+            hero.createdAt
+              ? h('div', { style: { fontSize: 12, color: '#888' } }, `创建于 ${hero.createdAt}`)
+              : null),
+          h('button', {
+            style: {
+              padding: '8px 16px', borderRadius: 8, cursor: 'pointer',
+              background: 'var(--dsw-alias-primary, #247bbf)', color: '#fff', border: 'none',
+            },
+          }, '打开会话→')))
+      // 5 组流程条（当前组展开子节点；同时只展开一组）
+      const currentGroupId = hero?.groupId ?? null
+      const groupBars = groups.map((g) => {
+        const expanded = g.id === currentGroupId
+        const ownNodes = nodes.filter((n) => (g.stages ?? []).includes(n.step))
+        const pct = g.progress && g.progress.total > 0
+          ? Math.round((g.progress.done / g.progress.total) * 100) : null
+        return h('div', {
+          key: g.id,
+          style: {
+            margin: '4px 12px', padding: '8px 12px', borderRadius: 8, cursor: 'pointer',
+            border: '1px solid var(--dsw-alias-border, #ddd)',
+            background: expanded ? 'var(--dsw-alias-surface-secondary, #f5f5f5)' : 'var(--dsw-alias-surface, #fff)',
+          },
+        },
+          h('div', { style: { display: 'flex', justifyContent: 'space-between' } },
+            h('strong', null, g.title),
+            h('span', { style: { fontSize: 12, color: '#888' } }, g.state)),
+          pct != null && h('div', { style: { height: 4, background: '#eee', borderRadius: 2, marginTop: 6 } },
+            h('div', {
+              style: {
+                width: `${pct}%`, height: '100%',
+                background: 'var(--dsw-alias-primary, #247bbf)', borderRadius: 2,
+              },
+            })),
+          expanded && h('div', { style: { marginTop: 8 } },
+            ownNodes.map((n) => h('div', {
+              key: n.step,
+              style: {
+                padding: '6px 10px', margin: '2px 0', fontSize: 13,
+                borderLeft: n.step === hero?.nodeStep
+                  ? '3px solid var(--dsw-alias-primary, #247bbf)'
+                  : '3px solid transparent',
+              },
+            },
+              `步骤 ${n.step} · ${n.title} · ${n.fiveState}${n.notApplicableReason ? `（${n.notApplicableReason}）` : ''}`))))
+      })
+      // 详情区容器（切片 C 才填三个签名组件——占位）
+      const detailArea = h('div', {
+        style: {
+          margin: '8px 12px', padding: 16, borderRadius: 12,
+          border: '1px solid var(--dsw-alias-border, #ddd)',
+        },
+      },
+        h('div', { style: { fontSize: 16, fontWeight: 600 } }, `步骤 ${hero?.nodeStep ?? '—'} · ${hero?.nodeTitle ?? '—'} · ${hero?.state ?? 'empty'}`),
+        h('div', { style: { fontSize: 13, color: '#888', marginTop: 8 } }, '详情区内容（切片 C：PRD/战术/hygiene 三个签名组件）'))
+      return h('div', null,
+        [breadcrumb, attribution, heroCard,
+          h('div', { style: { fontSize: 13, color: '#888', padding: '4px 12px' } }, '流程条（两级，5 组）'),
+          groupBars, detailArea])
+    }
+
+    /** 主面板（切片 B：列表 ↔ 概览视图切换——点卡进概览，面包屑返回）。 */
     function MainPanel({ callHost }) {
       const [refreshKey, setRefreshKey] = React.useState(0)
+      const [view, setView] = React.useState({ mode: 'list', project: null }) // list | overview
+      const listPanel = h(ProjectListPanel, {
+        callHost, refreshKey,
+        onSelect: (project) => setView({ mode: 'overview', project }),
+      })
+      if (view.mode === 'overview' && view.project) {
+        return h(OverviewPanel, {
+          callHost,
+          project: view.project,
+          onBack: () => setView({ mode: 'list', project: null }),
+        })
+      }
       return h('div', null,
         h('h2', null, 'Meta-Agent'),
         h(CreateProjectForm, {
           callHost,
           onCreated: () => setRefreshKey((k) => k + 1),
         }),
-        h(ProjectListPanel, { callHost, refreshKey }))
+        listPanel)
     }
 
     return {
