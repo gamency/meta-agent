@@ -66,6 +66,8 @@ class ShellApi extends TypertRemoteService {
     const { listDir } = await import('./src/host/host-read.js')
     const ctx = this.ctx
     const readers = {
+      ctx, // M5 契约：readers.ctx 是 Host 真 ctx（T2.4 真机：漏了→readers.ctx undefined
+      // → { projectPath } 兜底 → ctx.fs undefined → readAsset read-failed）
       readAsset: (c, p, rel) => readAsset(c, p, rel),
       readConfig: (c, p) => readConfig(c, p),
       listDir: (c, p, dir) => listDir(c, p, dir),

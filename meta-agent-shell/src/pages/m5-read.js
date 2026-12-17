@@ -75,20 +75,17 @@ function buildHero(groups, nodes, currentStep, config) {
  * 生产路径由 Host 侧 host-read.js 提供（§3.1），单测注入假实现。
  */
 export async function readProjectView({ projectPath, readers, context = {} } = {}) {
-  if (!readers?.readAsset || !readers?.readConfig || !readers?.listDir) {
-    // 参数缺失（readers 未注入 / readConfig 或 listDir 缺失——ASSETS 含 listDir
-    // 资产，缺失会让 listDir 分支 TypeError 被 allSettled 吞成「读取异常」→ 详情区
-    // 「未接线」占位——T1.5 终轮隐患 2 修）
+  if (!readers?.readAsset || !readers?.readConfig || !readers?.listDir || !readers?.ctx) {
+    // readers.ctx 缺失 → 显式 read-failed（不再静默降级 { projectPath }——
+    // 下游 ctx.fs undefined 的 read-failed 会掩盖「readers 契约不完整」真因）
     return {
       schemaVersion: VIEW_SCHEMA_VERSION, ok: false,
       code: 'read-failed',
-      message: !readers?.readAsset ? 'readers 未注入（生产由 Host 读接口提供）'
-        : !readers?.readConfig ? 'readers.readConfig 缺失'
-        : 'readers.listDir 缺失（ASSETS 含 listDir 资产）',
-      detail: 'readProjectView requires readers.readAsset + readers.readConfig + readers.listDir',
+      message: 'readers.ctx 缺失（需 Host 真 ctx——生产由 ShellApi 注入）',
+      detail: 'readProjectView requires readers.ctx + readers.readAsset + readers.readConfig + readers.listDir',
     }
   }
-  const ctx = readers.ctx ?? { projectPath }
+  const ctx = readers.ctx
 
   // 并行读（§3.1 单项目多文件并行）+ 部分失败归因
   const settled = await Promise.allSettled(

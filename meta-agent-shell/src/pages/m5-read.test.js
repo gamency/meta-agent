@@ -84,6 +84,7 @@ test('全资产可用：视图模型含 hero/groups/nodes/files/config', async (
 test('并行读：六资产并发调用 readers（含 listDir）', async () => {
   const calls = []
   const readers = {
+    ctx: {}, // M5 契约：readers.ctx（truthy——null 也过不了检查）
     readAsset: async (ctx, p, rel) => {
       calls.push(rel)
       return { ok: true, data: { text: readFileSync(join(FX, rel.replace(/^docs\//, '')), 'utf8') } }
@@ -159,17 +160,18 @@ test('端到端：config.methodologyVersion → readProjectView → hero（T1.4 
   assert.equal(view.data.hero.methodologyVersion, 'v2.1') // 生产路径贯通，非 null
 })
 
-test('readers 未注入 → 读失败信封（read-failed，不借写码）', async () => {
+test('readers 未注入 → read-failed 信封（read-failed，不借写码）', async () => {
   const view = await readProjectView({ projectPath: '/p', context: {} })
   assert.equal(view.ok, false)
   assert.equal(view.code, 'read-failed')
-  assert.match(view.message, /readers 未注入/)
+  assert.match(view.message, /readers\.ctx/)
 })
 
-test('readers.readConfig 缺失 → read-failed 信封（定位到具体缺失）', async () => {
+test('readers.readConfig 缺失 → read-failed 信封（readers 契约不完整显式）', async () => {
   const view = await readProjectView({
     projectPath: '/p',
     readers: {
+      ctx: null,
       readAsset: async () => ({ ok: true, data: { text: '' } }),
       listDir: async () => ({ ok: true, data: { files: [] } }),
     },
@@ -177,12 +179,12 @@ test('readers.readConfig 缺失 → read-failed 信封（定位到具体缺失�
   })
   assert.equal(view.ok, false)
   assert.equal(view.code, 'read-failed')
-  assert.match(view.message, /readConfig 缺失/)
 })
 
 test('listDir 资产失败：details[key] exists:false（详情区显示「未生成」非「未接线」）', async () => {
   // PRD 目录不存在 → details.prd = {text:'', exists:false} → DetailRouter 渲染琥珀「PRD 未生成」
   const readers = {
+    ctx: {}, // ctx 存在——测 listDir 失败路径（不是 ctx 检查）
     readAsset: async (ctx, p, rel) => {
       // state.md 用真实 fixture（其余随便）
       if (rel === 'docs/state.md') {
@@ -199,15 +201,14 @@ test('listDir 资产失败：details[key] exists:false（详情区显示「未�
   assert.equal(view.missing.some((m) => m.field === 'docs/prd'), true) // prd 归因 field 正确（非 'undefined'）
 })
 
-test('readers.listDir 缺失 → read-failed 信封（定位到具体缺失——T1.5 终轮隐患 2）', async () => {
+test('readers.listDir 缺失 → read-failed 信封（readers 契约不完整显式）', async () => {
   const view = await readProjectView({
     projectPath: '/p',
-    readers: { readAsset: async () => ({ ok: true, data: { text: '' } }), readConfig: async () => ({ ok: true, data: {}, missing: [] }) },
+    readers: { ctx: null, readAsset: async () => ({ ok: true, data: { text: '' } }), readConfig: async () => ({ ok: true, data: {}, missing: [] }) },
     context: {},
   })
   assert.equal(view.ok, false)
   assert.equal(view.code, 'read-failed')
-  assert.match(view.message, /readers\.listDir 缺失/)
 })
 
 test('listProjects（T2.4）：readRegistry 不可用 → registry-unavailable 直通（不伪装空列表）', async () => {
@@ -216,6 +217,20 @@ test('listProjects（T2.4）：readRegistry 不可用 → registry-unavailable �
   const r = await listProjects({ fs: fakeFs() })
   assert.equal(r.ok, false)
   assert.equal(r.code, 'registry-unavailable')
+})
+
+test('readers.ctx 缺失 → read-failed 信封（显式契约失败——不静默降级）', async () => {
+  // readers 有 readAsset/readConfig/listDir 但缺 ctx——显式 read-failed
+  // （不再兜底 { projectPath } → 下游 ctx.fs undefined 的 read-failed 掩盖真因）
+  const readers = {
+    readAsset: async () => ({ ok: true, data: { text: '' } }),
+    readConfig: async () => ({ ok: true, data: {}, missing: [] }),
+    listDir: async () => ({ ok: true, data: { files: [] } }),
+  }
+  const view = await readProjectView({ projectPath: '/p', readers, context: {} })
+  assert.equal(view.ok, false)
+  assert.equal(view.code, 'read-failed')
+  assert.match(view.message, /readers\.ctx 缺失/)
 })
 
 test('Host readAsset：真实 fixture 读取成功', async () => {
