@@ -84,18 +84,24 @@ export async function readRegistry(ctx) {
 }
 
 /** readGates：docs/gates/ 门禁裁决（切片 D——T3.2 门禁回显）。
- * verdict json：{nodeId, status: passed|passed_with_reestimate|rejected,
- *   reestimate?: [...]}——三态染色（绿/琥珀/红）。
- * evidence.md：裁决证据（只读回显——外壳不写 verdict）。
+ * SPEC-02 §九 契约：`docs/gates/<step>-<verdict>-<ts>.json`——verdict 三值 +
+ * reestimateItems/rollbackTo/reason/decidedAt（供机器消费）。外壳只读回显
+ * （不写 verdict——「发起裁决会话」跳 DSH 原生会话）。
  */
 export async function readGates(ctx, projectPath) {
   const listing = await listDir(ctx, projectPath, 'docs/gates')
   if (!listing.ok) return listing // not-generated / read-failed 直通
-  const { readAsset } = await import('./host-read.js')
   const gates = []
   const missing = []
   for (const name of listing.data.files) {
-    // verdict json：docs/gates/<nodeId>.json（nodeId = 文件名去 .json）
+    // SPEC-02 §九：文件名 <step>-<verdict>-<ts>.json——step 从文件名提取；
+    // ts 宽松匹配（SPEC-02 只写 <ts>——不锁纯数字，防 ISO/连字符时间戳误判）
+    const m = name.match(/^(\d+)-([a-z_]+)-(.+)\.json$/)
+    if (!m) {
+      missing.push({ code: 'parse-failed', field: `docs/gates/${name}`, detail: `文件名不合 SPEC-02 §九 契约（<step>-<verdict>-<ts>.json）` })
+      continue
+    }
+    const step = Number(m[1])
     const verdictEnv = await readAsset(ctx, projectPath, `docs/gates/${name}`)
     if (!verdictEnv.ok) {
       missing.push({ code: verdictEnv.code, field: `docs/gates/${name}`, detail: verdictEnv.message })
@@ -109,12 +115,18 @@ export async function readGates(ctx, projectPath) {
       continue
     }
     gates.push({
-      nodeId: name.replace(/\.json$/, ''),
-      status: ['passed', 'passed_with_reestimate', 'rejected'].includes(verdict?.status) ? verdict.status : 'unknown',
-      reestimate: Array.isArray(verdict?.reestimate) ? verdict.reestimate : [],
-      evidenceRef: 'docs/gates/' + name.replace(/\.json$/, '') + '-evidence.md',
+      nodeId: step, // SPEC-02：step（数字——与 hero.nodeStep 同类型）
+      step,
+      status: ['passed', 'passed_with_reestimate', 'rejected'].includes(verdict?.verdict) ? verdict.verdict : 'unknown',
+      reestimate: Array.isArray(verdict?.reestimateItems) ? verdict.reestimateItems : [],
+      rollbackTo: verdict?.rollbackTo ?? null,
+      reason: verdict?.reason ?? null,
+      decidedAt: verdict?.decidedAt ?? null,
+      evidenceRef: `docs/gates/${step}-evidence.md`,
     })
   }
+  // 同 step 多次裁决取最新（decidedAt ISO 字符串可排序——团队评审：目录顺序取旧是 bug）
+  gates.sort((a, b) => String(a.decidedAt ?? '').localeCompare(String(b.decidedAt ?? '')))
   return { ok: true, data: { gates }, missing }
 }
 

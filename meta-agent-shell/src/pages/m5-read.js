@@ -164,10 +164,11 @@ export async function readProjectView({ projectPath, readers, context = {} } = {
         // hygiene → {text, exists}。详情组件自行解析、缺件琥珀
         parts.details = parts.details ?? {}
         if (asset.key === 'tactical') {
-          // 形态统一：成功 {contexts:[...]}，失败 {contexts:[]}——DetailRouter 读 contexts
+          // 形态统一 + exists（DetailRouter 判「未生成」 vs「解析失败」）：
+          // 成功 {contexts:[...], exists:true}，失败 {contexts:[], exists:false}
           parts.details.tactical = envelope.ok
-            ? { contexts: envelope.data?.contexts ?? [] }
-            : { contexts: [] }
+            ? { contexts: envelope.data?.contexts ?? [], exists: true }
+            : { contexts: [], exists: false }
           if (envelope.ok && envelope.missing?.length) {
             missing.push(...envelope.missing.map((m) => ({ ...m, field: m.field ?? asset.relDir })))
           }
@@ -175,8 +176,7 @@ export async function readProjectView({ projectPath, readers, context = {} } = {
           parts.details[asset.key] = envelope.ok
             ? { text: envelope.data.text, exists: true }
             : { text: '', exists: false }
-        }
-        if (!envelope.ok && asset.key !== 'tactical') {
+        }        if (!envelope.ok && asset.key !== 'tactical') {
           missing.push({ code: envelope.code, field: asset.relPath ?? asset.relDir, detail: envelope.message ?? envelope.detail })
         }
         continue

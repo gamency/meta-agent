@@ -286,17 +286,27 @@ window.__ModuleLoader__.load({
       // 门禁 hooks（必须在 early-return 之前——hooks 顺序跨渲染一致，
       // 否则 loading→ok 时 hooks 数量变化 → React 抛错 → 白页——切片 C/D 事故）
       const [gates, setGates] = React.useState(null)
+      const [gatesError, setGatesError] = React.useState(null)
       React.useEffect(() => {
         let cancelled = false
         callHost('readGates', { projectPath: project.path })
           .then((r) => {
             if (cancelled) return
             const payload = r?.value ?? r
-            if (payload?.ok) setGates(payload.data?.gates ?? [])
-            else setGates([])
+            if (payload?.ok) {
+              setGates(payload.data?.gates ?? [])
+              setGatesError(null)
+            } else {
+              // 非 not-generated 错误不静默（团队评审）——归因条可见
+              setGates([])
+              setGatesError(payload?.code ?? payload?.error?.code ?? 'unknown')
+            }
           })
-          .catch(() => { if (!cancelled) setGates([]) })
+          .catch((e) => { if (!cancelled) { setGates([]); setGatesError(String(e?.message ?? e)) } })
       }, [callHost, project.path])
+      // 会话发起状态（打开会话/发起裁决——可见反馈，不静默吞错）
+      const [sessionState, setSessionState] = React.useState(null) //发起中|已发起|失败
+      const [sessionMsg, setSessionMsg] = React.useState(null)
       // 面包屑：← 项目列表
       const breadcrumb = h('div', {
         style: { fontSize: 13, color: 'var(--dsw-alias-text-secondary, #888)', padding: '8px 12px' },
@@ -343,11 +353,29 @@ window.__ModuleLoader__.load({
               ? h('div', { style: { fontSize: 12, color: '#888' } }, `创建于 ${hero.createdAt}`)
               : null),
           h('button', {
+            onClick: () => {
+              // 打开会话（PRD §7.4「决策走会话」——外壳发起权物理落点：
+              // openNodeSession RPC → M10 创建会话投「打开节点」指令；可见反馈不静默）
+              setSessionState('发起中'); setSessionMsg(null)
+              callHost('openNodeSession', { projectPath: project.path, nodeId: hero?.nodeStep })
+                .then((r) => {
+                  const payload = r?.value ?? r
+                  if (payload?.ok) {
+                    setSessionState('已发起'); setSessionMsg(`会话已创建（步骤 ${hero?.nodeStep}）——DSH 原生会话在侧栏会话列表`)
+                  } else {
+                    setSessionState('失败'); setSessionMsg(payload?.message ?? payload?.error?.message ?? '发起失败')
+                  }
+                })
+                .catch((e) => { setSessionState('失败'); setSessionMsg(String(e?.message ?? e)) })
+            },
+            disabled: sessionState === '发起中',
             style: {
               padding: '8px 16px', borderRadius: 8, cursor: 'pointer',
               background: 'var(--dsw-alias-primary, #247bbf)', color: '#fff', border: 'none',
             },
-          }, '打开会话→')))
+          }, '打开会话→'),
+          sessionState && h('div', { style: { fontSize: 12, marginTop: 8,
+            color: sessionState === '失败' ? '#c00' : '#2a7' } }, sessionMsg)))
       // 5 组流程条（当前组展开子节点；同时只展开一组）
       const currentGroupId = hero?.groupId ?? null
       const groupBars = groups.map((g) => {
@@ -461,6 +489,10 @@ window.__ModuleLoader__.load({
       /** 详情区路由（按当前步——PRD=1/战术=5/hygiene=6，其他占位）。 */
       function DetailRouter({ step, details }) {
         if (step === 1 && details?.prd) {
+          // 未生成（exists:false）→ 琥珀「未生成」——不是「解析失败」（PRD §9 归因）
+          if (details.prd.exists === false) {
+            return h('div', { style: amberStyle }, 'PRD 未生成（琥珀缺件）')
+          }
           const grid = parsePrdGrid(details.prd.text)
           if (!grid) return h('div', { style: amberStyle }, 'PRD 解析失败（畸形内容）')
           return h('div', { style: { display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 8 } },
@@ -479,7 +511,13 @@ window.__ModuleLoader__.load({
         }
         if (step === 5 && details?.tactical) {
           const contexts = details.tactical.contexts ?? []
-          if (!contexts.length) return h('div', { style: amberStyle }, '战术设计未生成（琥珀缺件）')
+          if (!contexts.length) {
+            // 未生成（contexts 空 + exists:false）→ 琥珀「未生成」
+            if (details.tactical.exists === false) {
+              return h('div', { style: amberStyle }, '战术设计未生成（琥珀缺件）')
+            }
+            return h('div', { style: amberStyle }, '战术设计解析失败（畸形内容）')
+          }
           return h('div', null,
             contexts.map((c) => {
               const pieces = parseTactical(c.text)
@@ -498,6 +536,10 @@ window.__ModuleLoader__.load({
             }))
         }
         if (step === 6 && details?.hygiene) {
+          // 未生成（exists:false）→ 琥珀「未生成」——不是解析失败
+          if (details.hygiene.exists === false) {
+            return h('div', { style: amberStyle }, 'hygiene 报告未生成（琥珀缺件）')
+          }
           const items = parseHygiene(details.hygiene.text)
           if (!items) return h('div', { style: amberStyle }, 'hygiene 报告解析失败（畸形内容）')
           return h('div', null,
@@ -537,7 +579,7 @@ window.__ModuleLoader__.load({
         h(DetailRouter, { step: hero?.nodeStep, details: data?.details ?? {} }))
       // 门禁块（切片 D：T3.2 门禁回显——三态染色 + 待重估项 + 发起裁决会话；
       // 外壳不写 verdict——「发起裁决会话」跳 DSH 原生会话）
-      const currentGate = gates?.find((g) => g.nodeId === String(hero?.nodeStep ?? '')) ?? gates?.[0]
+      const currentGate = gates?.find((g) => String(g.nodeId) === String(hero?.nodeStep ?? '')) ?? gates?.[0]
       const gateColor = currentGate?.status === 'passed' ? '#2a7'
         : currentGate?.status === 'passed_with_reestimate' ? '#d9a400'
         : currentGate?.status === 'rejected' ? '#c00' : '#333'
@@ -566,7 +608,23 @@ window.__ModuleLoader__.load({
             },
               `待重估项：${currentGate.reestimate.join('；')}`),
             h('button', {
-              onClick: () => {}, // 发起裁决会话——跳 DSH 原生会话（onOpenSession 接线待批次 3）
+              onClick: () => {
+                // 发起裁决会话（PRD §7.4——外壳只回显、只发起；裁决在会话内
+                // ask_user_question——同一 openNodeSession 通道，nodeId 指向当前步；
+                // 可见反馈不静默）
+                setSessionState('发起中'); setSessionMsg(null)
+                callHost('openNodeSession', { projectPath: project.path, nodeId: hero?.nodeStep })
+                  .then((r) => {
+                    const payload = r?.value ?? r
+                    if (payload?.ok) {
+                      setSessionState('已发起'); setSessionMsg(`裁决会话已创建（步骤 ${hero?.nodeStep}）——侧栏会话列表`)
+                    } else {
+                      setSessionState('失败'); setSessionMsg(payload?.message ?? payload?.error?.message ?? '发起失败')
+                    }
+                  })
+                  .catch((e) => { setSessionState('失败'); setSessionMsg(String(e?.message ?? e)) })
+              },
+              disabled: sessionState === '发起中',
               style: {
                 marginTop: 12, padding: '8px 16px', borderRadius: 8, cursor: 'pointer',
                 background: 'var(--dsw-alias-primary, #247bbf)', color: '#fff', border: 'none',
@@ -575,7 +633,11 @@ window.__ModuleLoader__.load({
         : null
 
       return h('div', null,
-        [breadcrumb, attribution, heroCard,
+        [breadcrumb, attribution,
+          gatesError && h('div', {
+            style: { padding: 8, fontSize: 12, color: '#c00', background: '#fff0f0', borderRadius: 4, margin: '8px 12px' },
+          }, `门禁读取失败：${String(gatesError).slice(0, 100)}`),
+          heroCard,
           h('div', { style: { fontSize: 13, color: '#888', padding: '4px 12px' } }, '流程条（两级，5 组）'),
           groupBars, detailArea, gateBlock])
     }

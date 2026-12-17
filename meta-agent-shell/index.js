@@ -64,6 +64,15 @@ class ShellApi extends TypertRemoteService {
   }
 
   /**
+   * 打开节点会话（PRD §7.4「决策走会话」——外壳的「发起权」物理落点）。
+   * prompt 只含「打开节点」指令，不含裁决（M10 openNodeSession）。
+   */
+  async openNodeSession(input) {
+    const { openNodeSession: ons } = await import('./src/host/m10-sessions.js')
+    return ons(this.ctx, input)
+  }
+
+  /**
    * 单项目概览（M5 readProjectView——切片 B：点卡进概览的数据源）。
    * @param input {projectPath, currentStep}
    * currentStep 与 listProjects 同一口径（断点）——两边算的步骤一致。
@@ -119,6 +128,7 @@ Object.defineProperty(ShellApi.prototype, REMOTE_METHOD_DESCRIPTOR, {
       { method: 'createProject', invocation: { kind: 'direct' } },
       { method: 'readProjectView', invocation: { kind: 'direct' } },
       { method: 'readGates', invocation: { kind: 'direct' } },
+      { method: 'openNodeSession', invocation: { kind: 'direct' } },
     ],
   },
   configurable: true,
