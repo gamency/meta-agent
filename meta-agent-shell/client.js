@@ -283,6 +283,20 @@ window.__ModuleLoader__.load({
           })
       }, [callHost, project.path])
       const state = overviewState(envelope)
+      // 门禁 hooks（必须在 early-return 之前——hooks 顺序跨渲染一致，
+      // 否则 loading→ok 时 hooks 数量变化 → React 抛错 → 白页——切片 C/D 事故）
+      const [gates, setGates] = React.useState(null)
+      React.useEffect(() => {
+        let cancelled = false
+        callHost('readGates', { projectPath: project.path })
+          .then((r) => {
+            if (cancelled) return
+            const payload = r?.value ?? r
+            if (payload?.ok) setGates(payload.data?.gates ?? [])
+            else setGates([])
+          })
+          .catch(() => { if (!cancelled) setGates([]) })
+      }, [callHost, project.path])
       // 面包屑：← 项目列表
       const breadcrumb = h('div', {
         style: { fontSize: 13, color: 'var(--dsw-alias-text-secondary, #888)', padding: '8px 12px' },
@@ -371,7 +385,148 @@ window.__ModuleLoader__.load({
             },
               `步骤 ${n.step} · ${n.title} · ${n.fiveState}${n.notApplicableReason ? `（${n.notApplicableReason}）` : ''}`))))
       })
-      // 详情区容器（切片 C 才填三个签名组件——占位）
+      // === 切片 C：详情区三个签名组件（DetailRouter 契约内联——按当前步路由）===
+
+      /** parsePrdGrid（D1–D11 网格，缺项 null 琥珀）。 */
+      function parsePrdGrid(text) {
+        if (typeof text !== 'string' || text.trim() === '') return null
+        const byKey = {}
+        for (const line of text.split('\n')) {
+          let m = line.match(/^\|\s*(D\d+)\s*[^|]*\|\s*(.*?)\s*\|/)
+          if (!m) m = line.match(/^##\s*(D\d+)\b/)
+          if (m) byKey[m[1]] = m[2] ?? null
+        }
+        return PRD_DIMENSIONS.map((label) => {
+          const key = label.split(' ')[0]
+          return { key, label, content: byKey[key] ?? null }
+        })
+      }
+
+      /** parseTactical（六件套——按标题行匹配防子串误报）。 */
+      function parseTactical(text) {
+        if (typeof text !== 'string' || text.trim() === '') return null
+        const found = new Set()
+        for (const line of text.split('\n')) {
+          for (const piece of TACTICAL_SIX) {
+            if (new RegExp(`^##\\s*${piece}`).test(line)) found.add(piece)
+          }
+        }
+        return TACTICAL_SIX.map((piece) => ({
+          piece, present: found.has(piece),
+          status: found.has(piece) ? 'done' : 'not-generated',
+        }))
+      }
+
+      /** parseHygiene（九项总表——短键模糊匹配 + 三态归一：fail 红）。 */
+      const HYGIENE_ITEMS = [
+        '术语一致性', '事件契约交叉核对+六件套完整性门禁', 'R 回链查表',
+        '命令覆盖', '跨上下文引用合规', '冲突标严重级', '待决汇总',
+        '证据等级核查', '单一事实来源核查',
+      ]
+      const HYGIENE_KEY_TO_LABEL = {
+        '术语一致性': '术语一致性', '事件契约': '事件契约交叉核对+六件套完整性门禁',
+        'R 回链': 'R 回链查表', '命令覆盖': '命令覆盖', '跨上下文': '跨上下文引用合规',
+        '冲突': '冲突标严重级', '待决': '待决汇总', '证据等级': '证据等级核查',
+        '单一事实': '单一事实来源核查',
+      }
+      function parseHygiene(text) {
+        if (typeof text !== 'string' || text.trim() === '') return null
+        const byKey = {}
+        for (const line of text.split('\n')) {
+          const m = line.match(/^\|\s*(.+?)\s*\|\s*(.+?)\s*\|/)
+          if (m) {
+            const key = Object.keys(HYGIENE_KEY_TO_LABEL).find((k) =>
+              m[1].includes(k) || (m[1].length >= 2 && k.includes(m[1].slice(0, 4))))
+            if (key) {
+              const raw = m[2]
+              byKey[key] = /未通过|不通过|阻断|fail|block/i.test(raw) ? 'fail'
+                : /整改|部分|待|partial/i.test(raw) ? 'partial'
+                : /通过|pass/i.test(raw) ? 'pass' : 'unknown'
+            }
+          }
+        }
+        return HYGIENE_ITEMS.map((item) => {
+          const key = Object.keys(HYGIENE_KEY_TO_LABEL).find((k) => HYGIENE_KEY_TO_LABEL[k] === item)
+          return { item, status: byKey[key] ?? 'not-generated' }
+        })
+      }
+
+      const PRD_DIMENSIONS = [
+        'D1 产品本质', 'D2 战略', 'D3 用户', 'D4 价值',
+        'D5 指标', 'D6 竞品', 'D7 边界', 'D8 非功能',
+        'D9 假设', 'D10 MVP', 'D11 约束',
+      ]
+      const TACTICAL_SIX = ['聚合', '状态机', '表结构', '接口契约', '不变量', '规则回链']
+
+      /** 详情区路由（按当前步——PRD=1/战术=5/hygiene=6，其他占位）。 */
+      function DetailRouter({ step, details }) {
+        if (step === 1 && details?.prd) {
+          const grid = parsePrdGrid(details.prd.text)
+          if (!grid) return h('div', { style: amberStyle }, 'PRD 解析失败（畸形内容）')
+          return h('div', { style: { display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 8 } },
+            grid.map((cell) => h('div', {
+              key: cell.key,
+              style: {
+                padding: 8, borderRadius:  6, fontSize: 13,
+                border: cell.content ? '1px solid #ddd' : '1px dashed #d9a400',
+                background: cell.content ? '#fff' : '#fff7e6',
+              },
+            },
+              h('div', { style: { fontWeight: 600 } }, cell.label),
+              cell.content
+                ? h('div', null, cell.content)
+                : h('div', { style: { color: '#d9a400', fontSize: 12 } }, '未生成'))))
+        }
+        if (step === 5 && details?.tactical) {
+          const contexts = details.tactical.contexts ?? []
+          if (!contexts.length) return h('div', { style: amberStyle }, '战术设计未生成（琥珀缺件）')
+          return h('div', null,
+            contexts.map((c) => {
+              const pieces = parseTactical(c.text)
+              if (!pieces) return null
+              const done = pieces.filter((p) => p.present).length
+              return h('div', { key: c.name, style: { marginBottom: 12 } },
+                h('div', { style: { fontWeight: 600, marginBottom: 4 } }, `${c.name}（${done}/6）`),
+                h('div', { style: { display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 6 } },
+                  pieces.map((p) => h('div', {
+                    style: {
+                      padding: 6, borderRadius: 6, fontSize: 12,
+                      border: p.present ? '1px solid #ddd' : '1px dashed #d9a400',
+                      background: p.present ? '#fff' : '#fff7e6',
+                    },
+                  }, `${p.piece} ${p.present ? '✓' : '◆未生成'}`))))
+            }))
+        }
+        if (step === 6 && details?.hygiene) {
+          const items = parseHygiene(details.hygiene.text)
+          if (!items) return h('div', { style: amberStyle }, 'hygiene 报告解析失败（畸形内容）')
+          return h('div', null,
+            items.map((it, i) => {
+              const color = it.status === 'fail' ? '#c00'
+                : it.status === 'partial' ? '#d9a400'
+                : it.status === 'pass' ? '#2a7' : '#333'
+              return h('div', {
+                key: it.item,
+                style: {
+                  display: 'flex', justifyContent: 'space-between', padding: '6px 8px',
+                  fontSize: 13, borderBottom: '1px solid #eee', color,
+                },
+              },
+                h('span', null, `${i + 1}. ${it.item}`),
+                h('span', { style: { fontSize: 12 } },
+                  it.status === 'not-generated' ? '未生成'
+                    : it.status === 'fail' ? '阻断'
+                    : it.status === 'partial' ? '部分'
+                    : it.status === 'pass' ? '通过' : it.status))
+            }))
+        }
+        return h('div', { style: { color: '#888', padding: 12 } },
+          `步骤 ${step} 的详情组件未接线（第二批：其他步骤详情块）`)
+      }
+
+      const amberStyle = { padding: 12, color: '#d9a400', background: '#fff7e6', borderRadius: 6, fontSize: 13 }
+
+      // 详情区容器（切片 C：DetailRouter 按当前步路由——PRD/战术/hygiene）
       const detailArea = h('div', {
         style: {
           margin: '8px 12px', padding: 16, borderRadius: 12,
@@ -379,11 +534,50 @@ window.__ModuleLoader__.load({
         },
       },
         h('div', { style: { fontSize: 16, fontWeight: 600 } }, `步骤 ${hero?.nodeStep ?? '—'} · ${hero?.nodeTitle ?? '—'} · ${hero?.state ?? 'empty'}`),
-        h('div', { style: { fontSize: 13, color: '#888', marginTop: 8 } }, '详情区内容（切片 C：PRD/战术/hygiene 三个签名组件）'))
+        h(DetailRouter, { step: hero?.nodeStep, details: data?.details ?? {} }))
+      // 门禁块（切片 D：T3.2 门禁回显——三态染色 + 待重估项 + 发起裁决会话；
+      // 外壳不写 verdict——「发起裁决会话」跳 DSH 原生会话）
+      const currentGate = gates?.find((g) => g.nodeId === String(hero?.nodeStep ?? '')) ?? gates?.[0]
+      const gateColor = currentGate?.status === 'passed' ? '#2a7'
+        : currentGate?.status === 'passed_with_reestimate' ? '#d9a400'
+        : currentGate?.status === 'rejected' ? '#c00' : '#333'
+      const gateBlock = gates?.length
+        ? h('div', {
+            style: {
+              margin: '8px 12px', padding: 16, borderRadius: 12,
+              border: '1px solid var(--dsw-alias-border, #ddd)',
+            },
+          },
+            h('div', { style: { fontSize: 16, fontWeight: 600, marginBottom: 8 } }, '门禁'),
+            h('div', {
+              style: {
+                display: 'flex', justifyContent: 'space-between', padding: '6px 8px',
+                fontSize: 13, color: gateColor,
+              },
+            },
+              h('span', null, `${currentGate?.nodeId ?? '—'} 门禁`),
+              h('span', { style: { fontSize: 12 } },
+                currentGate?.status === 'passed' ? '通过'
+                  : currentGate?.status === 'passed_with_reestimate' ? '部分通过（待重估）'
+                  : currentGate?.status === 'rejected' ? '驳回'
+                  : currentGate?.status ?? 'unknown')),
+            (currentGate?.reestimate ?? []).length > 0 && h('div', {
+              style: { fontSize: 12, color: '#d9a400', marginTop: 8 },
+            },
+              `待重估项：${currentGate.reestimate.join('；')}`),
+            h('button', {
+              onClick: () => {}, // 发起裁决会话——跳 DSH 原生会话（onOpenSession 接线待批次 3）
+              style: {
+                marginTop: 12, padding: '8px 16px', borderRadius: 8, cursor: 'pointer',
+                background: 'var(--dsw-alias-primary, #247bbf)', color: '#fff', border: 'none',
+              },
+            }, '发起裁决会话→'))
+        : null
+
       return h('div', null,
         [breadcrumb, attribution, heroCard,
           h('div', { style: { fontSize: 13, color: '#888', padding: '4px 12px' } }, '流程条（两级，5 组）'),
-          groupBars, detailArea])
+          groupBars, detailArea, gateBlock])
     }
 
     /** 主面板（切片 B：列表 ↔ 概览视图切换——点卡进概览，面包屑返回）。 */

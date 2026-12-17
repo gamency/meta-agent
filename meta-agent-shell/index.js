@@ -55,6 +55,15 @@ class ShellApi extends TypertRemoteService {
   }
 
   /**
+   * 门禁裁决（切片 D：T3.2 门禁回显——读 docs/gates/ verdict json，
+   * 三态染色 + 待重估项；外壳不写 verdict）。
+   */
+  async readGates(input) {
+    const { readGates: rg } = await import('./src/host/host-read.js')
+    return rg(this.ctx, input?.projectPath)
+  }
+
+  /**
    * 单项目概览（M5 readProjectView——切片 B：点卡进概览的数据源）。
    * @param input {projectPath, currentStep}
    * currentStep 与 listProjects 同一口径（断点）——两边算的步骤一致。
@@ -109,6 +118,7 @@ Object.defineProperty(ShellApi.prototype, REMOTE_METHOD_DESCRIPTOR, {
       { method: 'listProjects', invocation: { kind: 'direct' } },
       { method: 'createProject', invocation: { kind: 'direct' } },
       { method: 'readProjectView', invocation: { kind: 'direct' } },
+      { method: 'readGates', invocation: { kind: 'direct' } },
     ],
   },
   configurable: true,

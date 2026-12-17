@@ -83,6 +83,41 @@ export async function readRegistry(ctx) {
   }
 }
 
+/** readGates：docs/gates/ 门禁裁决（切片 D——T3.2 门禁回显）。
+ * verdict json：{nodeId, status: passed|passed_with_reestimate|rejected,
+ *   reestimate?: [...]}——三态染色（绿/琥珀/红）。
+ * evidence.md：裁决证据（只读回显——外壳不写 verdict）。
+ */
+export async function readGates(ctx, projectPath) {
+  const listing = await listDir(ctx, projectPath, 'docs/gates')
+  if (!listing.ok) return listing // not-generated / read-failed 直通
+  const { readAsset } = await import('./host-read.js')
+  const gates = []
+  const missing = []
+  for (const name of listing.data.files) {
+    // verdict json：docs/gates/<nodeId>.json（nodeId = 文件名去 .json）
+    const verdictEnv = await readAsset(ctx, projectPath, `docs/gates/${name}`)
+    if (!verdictEnv.ok) {
+      missing.push({ code: verdictEnv.code, field: `docs/gates/${name}`, detail: verdictEnv.message })
+      continue
+    }
+    let verdict
+    try {
+      verdict = JSON.parse(verdictEnv.data.text)
+    } catch (e) {
+      missing.push({ code: 'parse-failed', field: `docs/gates/${name}`, detail: `verdict JSON 解析失败：${String(e?.message ?? e).slice(0, 80)}` })
+      continue
+    }
+    gates.push({
+      nodeId: name.replace(/\.json$/, ''),
+      status: ['passed', 'passed_with_reestimate', 'rejected'].includes(verdict?.status) ? verdict.status : 'unknown',
+      reestimate: Array.isArray(verdict?.reestimate) ? verdict.reestimate : [],
+      evidenceRef: 'docs/gates/' + name.replace(/\.json$/, '') + '-evidence.md',
+    })
+  }
+  return { ok: true, data: { gates }, missing }
+}
+
 /** listProjects：注册表 + 每项目 state 摘要（T1.3 列表视图模型）。 */
 export async function listProjects(ctx) {
   const reg = await readRegistry(ctx)
