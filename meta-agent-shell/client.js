@@ -1,16 +1,14 @@
 /**
- * M2 slot 注册器 + Client 接线（T2.4 真机验收版，架构组评审修复）。
+ * M2 slot 注册器 + Client 接线（T1.3 正式 M3 组件内联版——切片 A 交付）。
  *
- * 修复（2026-12-16）：
- * - error 分类渲染（不再一刀切「注册表不可用」）：registry-unavailable → 注册表
- *   不可用；其他 code → 按 T1.3 errorText 分类；异常 message（RPC 失败/
- *   method not found/timeout）→ 「项目列表加载失败」+ 详情——真机时 error
- *   值直接可见（不再被渲染掩盖）；
- * - cwd 不硬编码：表单路径字段（默认 ctx 可拿 workspace 根则预填，取不到
- *   留空让用户填——硬编码本机路径生产必挂）；
- * - 创建成功刷新列表（onCreated 回调 → ProjectListPanel 重新拉）；
- * - onState 进度（createProject RPC 传回调——Remote 回调参数支持则
- *   creating/detecting/success/failed 实时文案；不支持则降级按钮 disabled）。
+ * 切片 A（超级团队评审后）：client.js 的手写简化 ProjectListPanel **替换为
+ * T1.3 正式 M3 组件逻辑**（五态/errorText 分类/卡片三件套/统计带中位数/
+ * partial 优先 empty/Token null ≠ 0）。client.js 是 `window.__ModuleLoader__.load`
+ * 工厂形态、无构建工具——m3-project-list.js 是 ESM 导出无法直接 require；
+ * **内联正式组件契约**，构建工具就绪后换 import（§9 遗留项）。
+ *
+ * RPC 接线：gateway 双层信封（响应 {ok, value:<方法返回值>}）——数据在
+ * r.value；错误格式 code 在 payload.error.code（Host 抛未捕获异常时）。
  */
 window.__ModuleLoader__.load({
   id: 'meta-agent-shell',
@@ -18,77 +16,178 @@ window.__ModuleLoader__.load({
     const React = require('react')
     const h = React.createElement
 
-    /** error 分类文案（T1.3 errorText 口径——不一刀切「注册表不可用」）。 */
-    function listErrorText(error) {
-      if (error === 'registry-unavailable') return '注册表不可用（外壳未初始化或注册表损坏）'
-      if (error === 'read-failed') return '项目列表读取失败'
-      if (error === 'parse-failed') return '项目列表解析失败'
-      // 异常 message（RPC 失败/method not found/timeout/connection 不可用）
-      // → 通用加载失败 + 详情（真机时 error 值直接可见——不再被渲染掩盖）
-      return `项目列表加载失败：${String(error).slice(0, 80)}`
+    // === 正式 M3 组件契约（T1.3 内联）===
+
+    /** 中位数（epoch ms；空/全 null → null——不用均值冒充）。 */
+    function median(values) {
+      const nums = [...values].filter((x) => x != null)
+        .map((x) => (typeof x === 'number' ? x : Date.parse(x)))
+        .filter((n) => Number.isFinite(n))
+      if (nums.length === 0) return null
+      nums.sort((a, b) => a - b)
+      const mid = Math.floor(nums.length / 2)
+      return nums.length % 2 === 1 ? nums[mid] : (nums[mid - 1] + nums[mid]) / 2
     }
 
-    /** 项目列表面板（callHost + refreshKey——创建成功后重新拉）。 */
+    /** 列表五态 + partial 优先（T1.3 契约——projects 空但有 missing 时归因可见）。 */
+    function listViewState(envelope) {
+      if (!envelope || envelope.pending) return 'loading'
+      if (!envelope.ok) return 'error'
+      if (envelope.missing?.length) return 'partial'
+      if (!(envelope.data?.projects ?? []).length) return 'empty'
+      return 'ok'
+    }
+
+    /** 错误态人话（T1.3 errorText——按 code 分类，不一刀切）。 */
+    function listErrorText(code) {
+      const map = {
+        'registry-unavailable': '注册表不可用（未初始化或损坏）',
+        'read-failed': '项目列表读取失败',
+        'parse-failed': '项目列表解析失败',
+        'not-generated': '注册表未生成',
+      }
+      return map[code] ?? '项目列表加载失败'
+    }
+
+    /** 项目卡数据（T1.3 cardFromProject——三件套 + Token null ≠ 0）。 */
+    function cardFromProject(p) {
+      return {
+        id: p.id, name: p.name, path: p.path,
+        badge: {
+          step: p.currentStep,
+          nodeTitle: p.nodeTitle ?? '—',
+          state: p.nodeState ?? p.projectState ?? 'empty',
+        },
+        groupState: p.groupState ?? 'empty',
+        progress: { done: p.progress?.done ?? 0, total: p.progress?.total ?? 0 },
+        token: p.token ?? null,
+        createdAt: p.createdAt ?? null,
+        completedAt: p.completedAt ?? null,
+        lastDelivered: p.lastDelivered ?? null,
+      }
+    }
+
+    /** 统计带（T1.3 statsFromProjects——中位数不用均值）。 */
+    function statsFromProjects(projects) {
+      const st = (p) => p.projectState ?? p.state
+      const total = projects.length
+      const completed = projects.filter((p) => st(p) === 'completed').length
+      const running = projects.filter((p) => st(p) === 'in_progress').length
+      const rejected = projects.filter((p) => st(p) === 'rejected').length
+      const other = projects.filter((p) => !['completed', 'in_progress', 'rejected'].includes(st(p))).length
+      const tokenSum = projects.reduce((s, p) => s + (p.token ?? 0), 0)
+      const anyToken = projects.some((p) => p.token != null)
+      return {
+        total, completed, running, rejected, other,
+        medianCompletionTime: median(projects.map((p) => p.completedAt)),
+        totalToken: anyToken ? tokenSum : null,
+        pendingCount: null,
+      }
+    }
+
+    /** 项目列表面板（正式 M3 组件——五态/errorText/卡片/统计带）。 */
     function ProjectListPanel({ callHost, refreshKey }) {
-      const [projects, setProjects] = React.useState(null)
-      const [error, setError] = React.useState(null)
+      const [envelope, setEnvelope] = React.useState(null)
       React.useEffect(() => {
         let cancelled = false
         callHost('listProjects', {})
           .then((r) => {
             if (cancelled) return
-            // gateway 双层信封：RPC 响应 {ok, value:<方法返回值>}——方法返回
-            // {ok:true, data:{projects}} → 数据在 r.value.data（不是 r.data——
-            // T2.4 真机：列表空根因）
+            // gateway 双层信封：数据在 r.value
             const payload = r?.value ?? r
-            if (payload?.ok) setProjects(payload.data?.projects ?? [])
+            if (payload?.ok) setEnvelope(payload)
             else {
-              // gateway 错误格式：code 在 payload.error.code（Host 抛未捕获异常时）
-              // ——同时查两处，unknown 不再掩盖真实错误（架构组 T2.4 建议）
+              // gateway 错误格式：code 在 payload.error.code（Host 抛未捕获异常）
               const code = payload?.code ?? payload?.error?.code
               const msg = payload?.message ?? payload?.error?.message
-              setError(code ?? `unknown：${msg ?? JSON.stringify(r).slice(0, 120)}`)
+              setEnvelope({ ok: false, code: code ?? 'unknown', message: msg })
             }
           })
           .catch((e) => {
-            if (!cancelled) setError(String(e?.message ?? e)) // RPC 异常——分类渲染
+            if (!cancelled) setEnvelope({ ok: false, code: String(e?.message ?? e) })
           })
       }, [callHost, refreshKey])
-      if (error) {
-        return h('div', { style: { padding: 24 } },
-          h('h2', null, listErrorText(error)),
-          h('p', { style: { fontSize: 13, color: '#888' } }, '重试：刷新页面或检查 Host 连接'))
-      }
-      if (projects === null) {
+      const state = listViewState(envelope)
+      if (state === 'loading' || envelope === null) {
         return h('div', { style: { padding: 24 } }, '加载中…')
       }
-      if (projects.length === 0) {
+      if (state === 'error') {
         return h('div', { style: { padding: 24, textAlign: 'center' } },
-          h('h2', null, '还没有项目'),
-          h('p', null, '新建第一个项目，开始四阶段流水线。'))
+          h('h2', null, listErrorText(envelope.code)),
+          h('p', { style: { fontSize: 13, color: '#888' } },
+            `${String(envelope.message ?? '').slice(0, 80)}`),
+          h('button', { onClick: () => location.reload(), style: { marginTop: 12 } }, '重试'))
       }
-      return h('div', { style: { padding: 12 } },
-        h('div', { style: { fontSize: 13, color: '#888', marginBottom: 8 } },
-          `共 ${projects.length} 个项目`),
-        projects.map((p) => h('div', {
-          key: p.id,
-          style: {
-            padding: 12, marginBottom: 8, borderRadius: 8,
-            border: '1px solid #ddd',
+      const projects = envelope.data?.projects ?? []
+      const stats = statsFromProjects(projects)
+      // partial 归因条（顶部——不藏进空态）
+      const attribution = state === 'partial' && envelope.missing?.length
+        ? h('div', {
+            style: { padding: 8, fontSize: 12, color: '#888', background: '#fffbe6', borderRadius: 4 },
           },
-        },
-          h('div', { style: { display: 'flex', justifyContent: 'space-between' } },
-            h('strong', null, p.name),
-            h('span', { style: { fontSize: 12, color: '#888' } }, p.state)),
-          h('div', { style: { fontSize: 13, marginTop: 4 } },
-            `步骤 ${p.currentStep ?? '—'} · ${p.nodeTitle ?? '—'}`))))
+          `部分数据不可用：${envelope.missing.map((m) => m.field ? `${m.code}(${m.field})` : m.code).join('、')}`)
+        : null
+      if (state === 'empty') {
+        return h('div', null,
+          [attribution,
+            h('div', { style: { padding: 48, textAlign: 'center' } },
+              h('h2', null, '还没有项目'),
+              h('p', null, '新建第一个项目，开始四阶段流水线。'))])
+      }
+      return h('div', null,
+        [
+          attribution,
+          h('div', { style: { display: 'flex', gap: 16, padding: 8, fontSize: 13, color: '#555' } },
+            [
+              h('span', null, `共 ${stats.total}`),
+              h('span', null, `完成 ${stats.completed}`),
+              h('span', null, `运行中 ${stats.running}`),
+              h('span', null, `驳回 ${stats.rejected}`),
+            ]),
+          projects.map((p) => {
+            const c = cardFromProject(p)
+            const tokenText = c.token === null ? '—' : String(c.token)
+            const pct = c.progress.total > 0 ? Math.round((c.progress.done / c.progress.total) * 100) : 0
+            return h('div', {
+              key: c.id,
+              style: {
+                padding: 12, marginBottom: 8, borderRadius: 8, cursor: 'pointer',
+                border: '1px solid var(--dsw-alias-border, #ddd)',
+                background: 'var(--dsw-alias-surface, #fff)',
+              },
+            },
+              h('div', { style: { display: 'flex', justifyContent: 'space-between' } },
+                [
+                  h('strong', null, c.name),
+                  h('span', { style: { fontSize: 12, color: '#888' } }, tokenText),
+                ]),
+              h('div', { style: { fontSize: 13, marginTop: 4 } },
+                `步骤 ${c.badge.step ?? '—'} · ${c.badge.nodeTitle} · ${c.badge.state}`),
+              h('div', { style: { marginTop: 8 } },
+                [
+                  h('div', { style: { height: 4, background: '#eee', borderRadius: 2 } },
+                    h('div', {
+                      style: {
+                        width: `${pct}%`, height: '100%',
+                        background: 'var(--dsw-alias-primary, #247bbf)', borderRadius: 2,
+                      },
+                    })),
+                  h('span', { style: { fontSize: 12, color: '#888' } },
+                    `${c.progress.done}/${c.progress.total}`),
+                  c.lastDelivered != null
+                    ? h('div', { style: { fontSize: 12, color: '#888', marginTop: 4 } },
+                        `最近交付：${c.lastDelivered}`)
+                    : null,
+                ]),
+            )
+          }),
+        ])
     }
 
     /** 新建项目表单（cwd 路径字段——不硬编码；onCreated 刷新列表）。 */
     function CreateProjectForm({ callHost, onCreated }) {
       const [state, setState] = React.useState(null) // creating|success|failed
       const [msg, setMsg] = React.useState(null)
-      const [progress, setProgress] = React.useState(null) // onState 文案
       async function submit(e) {
         e.preventDefault()
         const form = e.target
@@ -98,19 +197,16 @@ window.__ModuleLoader__.load({
           setState('failed'); setMsg('项目名和路径都必填')
           return
         }
-        setState('creating'); setMsg(null); setProgress('创建会话…')
+        setState('creating'); setMsg(null)
         try {
-          // 注意：onState 回调不能进 RPC 参数（函数非 JSON 值——Typert
-          // 参数必须 JSON 序列化）——传了会让 RPC 失败或返回意外形状。
-          // 进度反馈留待 Remote 回调通道支持后再接（MVP 先跑通主链路）。
           const r = await callHost('createProject', {
-          cwd,
-          projectName: name,
-          config: {
-            schema: 'meta-agent-config/1', delivery: 'web', complexity: 'std',
-            memory: true, skills: true, constitution: true, pipeline: true,
-          },
-        })
+            cwd,
+            projectName: name,
+            config: {
+              schema: 'meta-agent-config/1', delivery: 'web', complexity: 'std',
+              memory: true, skills: true, constitution: true, pipeline: true,
+            },
+          })
           // gateway 双层信封（同 listProjects）：数据在 r.value
           const payload = r?.value ?? r
           if (payload?.ok) {
@@ -118,10 +214,9 @@ window.__ModuleLoader__.load({
             setMsg(`项目已登记：${name}`)
             onCreated?.() // 刷新列表
           } else {
-            // 真实响应可见（gateway 错误格式：message 在 payload.error.message）
             setState('failed')
-            const msg = payload?.message ?? payload?.error?.message
-            setMsg(msg ?? `创建失败：${JSON.stringify(payload).slice(0, 120)}`)
+            const msg2 = payload?.message ?? payload?.error?.message
+            setMsg(msg2 ?? `创建失败：${JSON.stringify(payload).slice(0, 120)}`)
           }
         } catch (err) {
           setState('failed'); setMsg(String(err?.message ?? err))
@@ -141,31 +236,28 @@ window.__ModuleLoader__.load({
           disabled: state === 'creating',
           style: { padding: '8px 16px' },
         }, state === 'creating' ? '创建中…' : '新建项目'),
-        progress && h('div', { style: { fontSize: 12, color: '#888', marginTop: 4 } }, progress),
         state === 'success' && h('div', { style: { color: '#2a7', marginTop: 8 } }, msg),
         state === 'failed' && h('div', { style: { color: '#c00', marginTop: 8 } }, msg))
     }
 
-    /** 主面板（接线：新建表单 + 项目列表——创建成功刷新列表）。 */
+    /** 主面板（新建表单 + 正式 M3 列表——创建成功刷新列表）。 */
     function MainPanel({ callHost }) {
       const [refreshKey, setRefreshKey] = React.useState(0)
       return h('div', null,
         h('h2', null, 'Meta-Agent'),
         h(CreateProjectForm, {
           callHost,
-          onCreated: () => setRefreshKey((k) => k + 1), // 创建成功 → 列表重新拉
+          onCreated: () => setRefreshKey((k) => k + 1),
         }),
         h(ProjectListPanel, { callHost, refreshKey }))
     }
 
     return {
-      inject: ['slots', 'connection'], // connection：ctx.connection.rpc（Host RPC 通道——
-      // cordis reflect 保护：未声明 inject 的属性访问直接抛错）
+      inject: ['slots', 'connection'],
       apply(ctx) {
         // Host RPC 调用器（ctx.connection.rpc——meta-agent-min 同款通道）。
         // gateway 约定：args = 具名参数对象——createProject(input) 的 wire
-        // 参数是 { input: {...} }（不是裸 args；裸 args 会
-        // gateway/arguments-invalid）
+        // 参数是 { input: {...} }（不是裸 args）
         const callHost = async (method, args) => {
           if (!ctx.connection?.rpc) throw new Error('connection.rpc 不可用（Host 未连接）')
           const wireArgs = (args && Object.keys(args).length) ? { input: args } : {}

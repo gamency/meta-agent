@@ -118,7 +118,7 @@
 
 ## 批次 4：迁移与加固（预计 2–3 天）
 
-- [ ] **T4.1 meta-agent-min 迁移**
+- [ ] **T4.1 meta-agent-min 迁移** 重要变更：不再做迁移，废弃该条
   - 产出：`mkdirSync` → `ctx.fs.resolve` + `writeText`；配置写入改 `ctx.fs.writeText`
   - 依赖：T2.2
   - 验收：迁移后 roundtrip 断言通过；无 `mkdirSync` 残留；沙箱内写成功

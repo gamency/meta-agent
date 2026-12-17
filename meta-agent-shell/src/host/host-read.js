@@ -96,7 +96,7 @@ export async function listProjects(ctx) {
       missing.push({ code: stateEnv.code, field: `${record.path}/docs/state.md`, detail: stateEnv.message })
       projects.push({
         id: record.id, name: record.name, path: record.path,
-        currentStep: null, nodeTitle: null, state: 'empty',
+        currentStep: null, nodeTitle: null,
         projectState: 'empty', nodeState: 'empty', groupState: 'empty',
         progress: { done: 0, total: 0 },
         token: null, createdAt: record.ts, completedAt: null, lastDelivered: null,
@@ -105,6 +105,11 @@ export async function listProjects(ctx) {
     }
     const parsed = parseState({ text: stateEnv.data.text, exists: true, context: {} }) // currentStep 不影响 fiveState（M7），传 {} 占位
     const nodes = parsed.ok ? parsed.data.nodes : []
+    // parseState 失败归因暴露（单一解析源=M7——不在 RPC 层加兜底解析；
+    // state.md 格式由 bootstrap agent 按 SPEC-02 §七 写，格式错→诚实降级）
+    if (!parsed.ok) {
+      missing.push({ code: parsed.code, field: `${record.path}/docs/state.md`, detail: parsed.detail })
+    }
     // currentStep 语义 = 断点：in_progress 优先；无 in_progress 取**最后一个 completed**
     // （全部完成的项目应显示 step 14 反馈回流，不是 step 0 Bootstrap）
     const current = nodes.find((n) => n.fiveState === 'in_progress')
