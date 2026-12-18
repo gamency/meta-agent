@@ -64,12 +64,12 @@ class ShellApi extends TypertRemoteService {
   }
 
   /**
-   * 打开节点会话（PRD §7.4「决策走会话」——外壳的「发起权」物理落点）。
-   * prompt 只含「打开节点」指令，不含裁决（M10 openNodeSession）。
+   * 打开项目主会话（v2.4——「打开会话」= 跳主会话，不创建、不 followup：
+   * 节点 ≠ 会话；主会话恒在；无主会话时诚实提示位置）。
    */
-  async openNodeSession(input) {
-    const { openNodeSession: ons } = await import('./src/host/m10-sessions.js')
-    return ons(this.ctx, input)
+  async openMainSession(input) {
+    const { openMainSession: oms } = await import('./src/host/m10-sessions.js')
+    return oms(this.ctx, input)
   }
 
   /**
@@ -128,7 +128,7 @@ Object.defineProperty(ShellApi.prototype, REMOTE_METHOD_DESCRIPTOR, {
       { method: 'createProject', invocation: { kind: 'direct' } },
       { method: 'readProjectView', invocation: { kind: 'direct' } },
       { method: 'readGates', invocation: { kind: 'direct' } },
-      { method: 'openNodeSession', invocation: { kind: 'direct' } },
+      { method: 'openMainSession', invocation: { kind: 'direct' } },
     ],
   },
   configurable: true,

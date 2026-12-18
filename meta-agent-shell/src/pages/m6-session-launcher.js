@@ -87,13 +87,15 @@ export async function createProjectFlow(ctx, input, readers, onState) {
   }
   report('detecting', 'state.md 出现——检测 bootstrap 产出')
 
-  // 3. 登记（外壳侧——appendRegistry，不是 agent 写注册表）
+  // 3. 登记（外壳侧——appendRegistry，不是 agent 写注册表；v2.4：记录主会话
+  // sessionId——「打开会话」= 跳主会话，不新建）
   const record = {
     id: input.projectName ?? input.projectId ?? sessionId,
     ts: new Date().toISOString(),
     path: projectPath,
     name: input.projectName ?? projectPath.split('/').pop(),
     state_ref: 'docs/state.md',
+    mainSessionId, // v2.4：项目主会话（新建链路创建的会话即主会话）
   }
   const registered = await readers.appendRegistry(record)
   if (!registered.ok) {

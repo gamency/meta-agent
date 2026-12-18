@@ -356,30 +356,28 @@ window.__ModuleLoader__.load({
               : null),
           h('button', {
             onClick: () => {
-              // 打开会话（PRD §7.4「决策走会话」——外壳发起权物理落点：
-              // openNodeSession RPC → 找已有会话复用/无则创建，投「打开节点」指令；
-              // 可见反馈不静默）
-              setOpenState('发起中'); setOpenMsg(null)
-              callHost('openNodeSession', { projectPath: project.path, nodeId: hero?.nodeStep })
+              // 打开主会话（v2.4——「打开会话」= 跳主会话，不创建、不 followup：
+              // 节点 ≠ 会话；主会话恒在；可见反馈）
+              setOpenState('查找中'); setOpenMsg(null)
+              callHost('openMainSession', { projectPath: project.path })
                 .then((r) => {
                   const payload = r?.value ?? r
                   if (payload?.ok) {
-                    const resumed = payload.data?.resumed ? '（复用已有会话）' : '（新建会话）'
-                    setOpenState('已发起'); setOpenMsg(`会话已打开${resumed}——DSH 原生会话在侧栏会话列表`)
+                    setOpenState('已找到'); setOpenMsg(`主会话 ${payload.data.sessionId}——在 DSH 侧栏 workspaces/${project.name} 下（定位到当前节点段落）`)
                   } else {
-                    setOpenState('失败'); setOpenMsg(payload?.message ?? payload?.error?.message ?? '打开失败')
+                    setOpenState('未找到'); setOpenMsg(payload?.message ?? '主会话未找到')
                   }
                 })
-                .catch((e) => { setOpenState('失败'); setOpenMsg(String(e?.message ?? e)) })
+                .catch((e) => { setOpenState('未找到'); setOpenMsg(String(e?.message ?? e)) })
             },
-            disabled: openState === '发起中',
+            disabled: openState === '查找中',
             style: {
               padding: '8px 16px', borderRadius: 8, cursor: 'pointer',
               background: 'var(--dsw-alias-primary, #247bbf)', color: '#fff', border: 'none',
             },
-          }, '打开会话→'),
+          }, '打开主会话→'),
           openState && h('div', { style: { fontSize: 12, marginTop: 8,
-            color: openState === '失败' ? '#c00' : '#2a7' } }, openMsg)))
+            color: openState === '未找到' ? '#c00' : '#2a7' } }, openMsg)))
       // 5 组流程条（当前组展开子节点；同时只展开一组）
       const currentGroupId = hero?.groupId ?? null
       const groupBars = groups.map((g) => {
@@ -616,24 +614,24 @@ window.__ModuleLoader__.load({
                 // 发起裁决会话（PRD §7.4——外壳只回显、只发起；裁决在会话内
                 // ask_user_question——同一 openNodeSession 通道，nodeId 指向当前步；
                 // 可见反馈不静默）
-                setGateState('发起中'); setGateMsg(null)
-                callHost('openNodeSession', { projectPath: project.path, nodeId: hero?.nodeStep })
+                setGateState('准备中'); setGateMsg(null)
+                callHost('openMainSession', { projectPath: project.path })
                   .then((r) => {
                     const payload = r?.value ?? r
                     if (payload?.ok) {
-                      setGateState('已发起'); setGateMsg(`裁决会话已创建（步骤 ${hero?.nodeStep}）——侧栏会话列表`)
+                      setGateState('已定位'); setGateMsg(`主会话 ${payload.data.sessionId}——在侧栏 workspaces/${project.name}；请在主会话内对该节点发起裁决（ask_user_question）`)
                     } else {
-                      setGateState('失败'); setGateMsg(payload?.message ?? payload?.error?.message ?? '发起失败')
+                      setGateState('未定位'); setGateMsg(payload?.message ?? '主会话未找到')
                     }
                   })
-                  .catch((e) => { setGateState('失败'); setGateMsg(String(e?.message ?? e)) })
+                  .catch((e) => { setGateState('未定位'); setGateMsg(String(e?.message ?? e)) })
               },
-              disabled: gateState === '发起中',
+              disabled: gateState === '准备中',
               style: {
                 marginTop: 12, padding: '8px 16px', borderRadius: 8, cursor: 'pointer',
                 background: 'var(--dsw-alias-primary, #247bbf)', color: '#fff', border: 'none',
               },
-            }, '发起裁决会话→'))
+            }, '发起裁决→'))
         : null
 
       return h('div', null,

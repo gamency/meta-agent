@@ -6,7 +6,7 @@
  */
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { createProjectSession, openNodeSession } from './m10-sessions.js'
+import { createProjectSession, openMainSession } from './m10-sessions.js'
 
 /** 假 ctx（created/agent 可控；各步可抛错模拟失败）。 */
 function fakeCtx({ createThrow, resolveThrow, noAgent, followupThrow, flushThrow } = {}) {
@@ -113,40 +113,33 @@ test('createProjectSession：create 返回无 sessionId → write-failed（写�
   assert.equal(r.code, 'write-failed') // create 写操作返回不合契约——写侧码
 })
 
-test('openNodeSession：参数缺失 → schema-rejected（写操作参数不合契约）', async () => {
-  const { ctx } = fakeCtx()
-  const r = await openNodeSession(ctx, { projectPath: '/w/p' }) // 缺 nodeId
-  assert.equal(r.ok, false)
-  assert.equal(r.code, 'schema-rejected')
-  const r2 = await openNodeSession(ctx, { nodeId: 5 }) // 缺 projectPath
-  assert.equal(r2.code, 'schema-rejected')
-})
-
-test('openNodeSession：prompt 带打开节点指令（不含 bootstrap——T2.4 真机修复）', async () => {
-  const { ctx, calls } = fakeCtx()
-  const r = await openNodeSession(ctx, { projectPath: '/w/p', nodeId: 5 })
-  assert.equal(r.ok, true)
-  const text = calls.followup[0].content.map((c) => c.text).join('\n')
-  assert.match(text, /open-node/)
-  assert.match(text, /"nodeId":5/)
-  assert.doesNotMatch(text, /请按下面的结构化配置块执行 bootstrap/) // 数据风险修复：不含 bootstrap 指令模板
-  assert.match(text, /不要执行 bootstrap/) // 明确禁止重跑（禁令文本保留）
-})
-
-test('openNodeSession：找已有会话复用（resume 语义——不重复创建）', async () => {
-  const agent = { followup: async () => {}, session: { id: 'sess-old' } }
+test('openMainSession：找项目主会话（v2.4——跳主会话，不创建/不 followup）', async () => {
   const ctx = {
     sessionController: {
-      list: async () => ({ items: [{ sessionId: 'sess-old', cwd: '/w/p', blank: false, running: false }] }),
-      resolveAgent: async () => ({ agent }),
-      create: async () => { throw new Error('不应被调用') },
+      list: async () => ({ items: [{ sessionId: 'sess-main', cwd: '/w/p', blank: false, running: false }] }),
     },
-    sessions: { flush: async () => {} },
+    workspaceRegistry: { create: async () => ({ id: 'ws-1' }) },
   }
-  const calls = { followup: [] }
-  agent.followup = async (msg) => { calls.followup.push(msg) }
-  const r = await openNodeSession(ctx, { projectPath: '/w/p', nodeId: 5 })
+  const r = await openMainSession(ctx, { projectPath: '/w/p' })
   assert.equal(r.ok, true)
-  assert.equal(r.data.resumed, true) // 复用已有会话
-  assert.equal(calls.followup.length, 1)
+  assert.equal(r.data.sessionId, 'sess-main')
+  assert.equal(r.data.resumed, true) // 复用主会话
+  assert.equal(r.data.workspaceId, 'ws-1') // workspace 注册
+})
+
+test('openMainSession：无主会话 → not-generated 诚实提示（不静默创建）', async () => {
+  const ctx = {
+    sessionController: { list: async () => ({ items: [] }) },
+    workspaceRegistry: { create: async () => ({ id: 'ws-1' }) },
+  }
+  const r = await openMainSession(ctx, { projectPath: '/w/p' })
+  assert.equal(r.ok, false)
+  assert.equal(r.code, 'not-generated')
+  assert.match(r.message, /主会话未找到/)
+})
+
+test('openMainSession：参数缺失 → schema-rejected', async () => {
+  const r = await openMainSession({}, {})
+  assert.equal(r.ok, false)
+  assert.equal(r.code, 'schema-rejected')
 })
