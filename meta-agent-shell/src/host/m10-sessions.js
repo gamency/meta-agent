@@ -66,7 +66,18 @@ export async function createProjectSession(ctx, input = {}) {
   }
   let created
   try {
-    // 1. create（放置：workspaceId 或 cwd；S4 实证返回 {sessionId, agentPreset}）
+    // workspace 注册（v2.4——项目 workspace 文件夹：左侧 workspaces 可见；
+    // 会话归属项目 workspace 不落默认 chat workspace；create 失败降级 cwd）
+    let workspaceId = input.workspaceId
+    if (!workspaceId && cwd) {
+      try {
+        const reg = ctx.workspaceRegistry?.create
+        if (reg) {
+          const ws = await reg(cwd, cwd.split('/').pop())
+          workspaceId = ws?.id ?? ws?.workspaceId ?? null
+        }
+      } catch { /* workspace 已存在/注册失败——降级 cwd（会话落 chat workspace） */ }
+    }
     created = await controller.create({
       ...(sessionId ? { sessionId } : {}),
       ...(workspaceId ? { workspaceId } : {}),
@@ -142,7 +153,7 @@ export async function openMainSession(ctx, input = {}) {
   try {
     const listed = await ctx.sessionController.list({})
     mainSession = (listed?.items ?? []).find((s) =>
-      (s.cwd === projectPath || s.workspaceId === workspaceId) && !s.blank) ?? null
+      (s.cwd === projectPath || (workspaceId && s.workspaceId === workspaceId)) && !s.blank) ?? null
   } catch (e) {
     return { ok: false, code: 'read-failed', message: `主会话查找失败：${String(e?.message ?? e).slice(0, 120)}` }
   }

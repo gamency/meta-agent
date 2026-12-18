@@ -363,7 +363,14 @@ window.__ModuleLoader__.load({
                 .then((r) => {
                   const payload = r?.value ?? r
                   if (payload?.ok) {
-                    setOpenState('已找到'); setOpenMsg(`主会话 ${payload.data.sessionId}——在 DSH 侧栏 workspaces/${project.name} 下（定位到当前节点段落）`)
+                    // v2.4 真跳转：ctx.uiWorkspace.openSession(sessionId)——
+                    // DSH 原生会话页（导航 API 已查证：dsh-client-ui-workspace）
+                    try {
+                      ctx.uiWorkspace?.openSession(payload.data.sessionId)
+                      setOpenState('已跳转'); setOpenMsg(`主会话 ${payload.data.sessionId}——已跳转到 DSH 原生会话页`)
+                    } catch (e) {
+                      setOpenState('已找到'); setOpenMsg(`主会话 ${payload.data.sessionId}——导航失败：${String(e?.message ?? e).slice(0, 60)}（请在侧栏 workspaces/${project.name} 手动找）`)
+                    }
                   } else {
                     setOpenState('未找到'); setOpenMsg(payload?.message ?? '主会话未找到')
                   }
@@ -619,7 +626,13 @@ window.__ModuleLoader__.load({
                   .then((r) => {
                     const payload = r?.value ?? r
                     if (payload?.ok) {
-                      setGateState('已定位'); setGateMsg(`主会话 ${payload.data.sessionId}——在侧栏 workspaces/${project.name}；请在主会话内对该节点发起裁决（ask_user_question）`)
+                      // 真跳转（同打开主会话——裁决在主会话内发起）
+                      try {
+                        ctx.uiWorkspace?.openSession(payload.data.sessionId)
+                        setGateState('已跳转'); setGateMsg(`主会话 ${payload.data.sessionId}——已跳转；在主会话内对该节点发起裁决（ask_user_question）`)
+                      } catch (e) {
+                        setGateState('已定位'); setGateMsg(`主会话 ${payload.data.sessionId}——导航失败，请在侧栏手动找并发起裁决`)
+                      }
                     } else {
                       setGateState('未定位'); setGateMsg(payload?.message ?? '主会话未找到')
                     }
@@ -644,14 +657,14 @@ window.__ModuleLoader__.load({
           groupBars, detailArea, gateBlock])
     }
 
-    /** 主面板（切片 B：列表 ↔ 概览视图切换——点卡进概览，面包屑返回）。 */
+    /** 主面板（R1——视图三态：list | create | overview；L1 项目列表结构：
+     * 顶部栏（标题 + 「+ 新建项目」按钮）→ 统计带 → 项目卡列表——**默认视图无表单**；
+     * 点「+ 新建项目」→ 表单视图（顶部栏变「返回项目列表」）；点卡 → 概览）。 */
     function MainPanel({ callHost }) {
       const [refreshKey, setRefreshKey] = React.useState(0)
-      const [view, setView] = React.useState({ mode: 'list', project: null }) // list | overview
-      const listPanel = h(ProjectListPanel, {
-        callHost, refreshKey,
-        onSelect: (project) => setView({ mode: 'overview', project }),
-      })
+      const [view, setView] = React.useState({ mode: 'list', project: null }) // list | create | overview
+
+      // 概览视图（点卡进——退路形态）
       if (view.mode === 'overview' && view.project) {
         return h(OverviewPanel, {
           callHost,
@@ -659,17 +672,62 @@ window.__ModuleLoader__.load({
           onBack: () => setView({ mode: 'list', project: null }),
         })
       }
+
+      // 新建表单视图（点「+ 新建项目」进——表单独立视图，不和列表同时渲染）
+      if (view.mode === 'create') {
+        return h('div', null,
+          // 顶部栏：标题 + 返回
+          h('div', {
+            style: {
+              display: 'flex', justifyContent: 'space-between', alignItems: 'center',
+              padding: '12px 16px', borderBottom: '1px solid #eee',
+            },
+          },
+          h('h2', { style: { margin: 0, fontSize: 18 } }, 'Meta-Agent'),
+          h('button', {
+            onClick: () => setView({ mode: 'list', project: null }),
+            style: {
+              padding: '8px 16px', borderRadius: 8, cursor: 'pointer',
+              background: '#eee', border: '1px solid #ccc',
+            },
+          }, '← 返回项目列表')),
+          h(CreateProjectForm, {
+            callHost,
+            onCreated: () => {
+              setRefreshKey((k) => k + 1)
+              setView({ mode: 'list', project: null }) // 成功后回列表（理想路径跳主会话待导航 API）
+            },
+          }))
+      }
+
+      // 项目列表视图（默认）——L1 结构：顶部栏（标题 + 「+ 新建项目」按钮）
       return h('div', null,
-        h('h2', null, 'Meta-Agent'),
-        h(CreateProjectForm, {
-          callHost,
-          onCreated: () => setRefreshKey((k) => k + 1),
-        }),
-        listPanel)
+        // 顶部栏
+        h('div', {
+          style: {
+            display: 'flex', justifyContent: 'space-between', alignItems: 'center',
+            padding: '12px 16px', borderBottom: '1px solid #eee',
+          },
+        },
+          h('h2', { style: { margin: 0, fontSize: 18 } }, 'Meta-Agent'),
+          h('button', {
+            onClick: () => setView({ mode: 'create', project: null }),
+            style: {
+              padding: '8px 16px', borderRadius: 8, cursor: 'pointer',
+              background: 'var(--dsw-alias-primary, #247bbf)', color: '#fff',
+              border: 'none', fontSize: 14, fontWeight: 600,
+            },
+          }, '+ 新建项目')),
+        // 项目卡列表（默认视图——无表单）
+        h(ProjectListPanel, {
+          callHost, refreshKey,
+          onSelect: (project) => setView({ mode: 'overview', project }),
+        }))
     }
 
     return {
-      inject: ['slots', 'connection'],
+      inject: ['slots', 'connection', 'uiWorkspace'], // uiWorkspace：Client 导航
+      // （ctx.uiWorkspace.openSession(sessionId)——DSH 原生会话页跳转）
       apply(ctx) {
         // Host RPC 调用器（ctx.connection.rpc——meta-agent-min 同款通道）。
         // gateway 约定：args = 具名参数对象——createProject(input) 的 wire

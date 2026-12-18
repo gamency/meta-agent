@@ -147,6 +147,7 @@ export async function listProjects(ctx) {
         projectState: 'empty', nodeState: 'empty', groupState: 'empty',
         progress: { done: 0, total: 0 },
         token: null, createdAt: record.ts, completedAt: null, lastDelivered: null,
+        mainSessionId: record.mainSessionId ?? null, // v2.4：项目主会话（Client 直接跳转用）
       })
       continue
     }
@@ -183,6 +184,7 @@ export async function listProjects(ctx) {
       createdAt: record.ts,
       completedAt: null, // TODO(T3.1)：完成时间
       lastDelivered: null, // TODO：最近交付摘要
+      mainSessionId: record.mainSessionId ?? null, // v2.4：项目主会话
     })
   }
   return { ok: true, data: { projects }, missing }

@@ -95,7 +95,8 @@ export async function createProjectFlow(ctx, input, readers, onState) {
     path: projectPath,
     name: input.projectName ?? projectPath.split('/').pop(),
     state_ref: 'docs/state.md',
-    mainSessionId, // v2.4：项目主会话（新建链路创建的会话即主会话）
+    mainSessionId: sessionId, // v2.4：项目主会话（新建链路创建的会话即主会话——
+    // 未定义变量会 ReferenceError：登记崩在 appendRegistry 前，文件/session 已成功但项目不在列表）
   }
   const registered = await readers.appendRegistry(record)
   if (!registered.ok) {
