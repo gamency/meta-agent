@@ -24,11 +24,21 @@
  */
 import { createUserMessage } from '@deepseek-ai/dsh-llm'
 
-/** 结构化配置块（§3.3，D10）。 */
-function structuredPrompt(config) {
+/** 新建项目 prompt（bootstrap 指令——S4 实证结构化块完整到达）。 */
+function bootstrapPrompt(config) {
   return [
     '请按下面的结构化配置块执行 bootstrap，并原样回显该 JSON 块以确认收到：',
     `<!--meta-agent-config ${JSON.stringify(config)}-->`,
+  ].join('\n')
+}
+
+/** 打开节点 prompt（**不含 bootstrap 文案**——明确禁止重跑：T2.4 真机事故：
+ * openNodeSession 复用 bootstrapPrompt → agent 收到「执行 bootstrap」可能重写
+ * 已有文件——game 的 scaffold-manifest 被改过。数据风险——拆开）。 */
+function openNodePrompt(nodeId) {
+  return [
+    `<!--meta-agent-config ${JSON.stringify({ action: 'open-node', nodeId })}-->`,
+    `已进入节点 ${nodeId} 的会话。请等待用户指示——不要执行 bootstrap，不要改写已有文件（scaffold/state/config 已是完成态）。`,
   ].join('\n')
 }
 
@@ -85,7 +95,7 @@ export async function createProjectSession(ctx, input = {}) {
   try {
     // 3. followup 投结构化 prompt（D10）——**必须 await**（异步抛错否则逃过 catch）
     await agent.followup(createUserMessage({
-      content: [{ type: 'text', text: structuredPrompt(config ?? {}) }],
+      content: [{ type: 'text', text: bootstrapPrompt(config ?? {}) }],
       source: { kind: 'user' },
     }))
   } catch (e) {
@@ -101,7 +111,14 @@ export async function createProjectSession(ctx, input = {}) {
 }
 
 /**
- * openNodeSession：打开节点会话（prompt 只含「打开节点」指令，不含裁决——§3.3）。
+ * openNodeSession：打开节点会话（PRD §7.4「决策走会话」——外壳发起权）。
+ * T2.4 真机修复（团队评审）：
+ * - **prompt 不含 bootstrap 文案**（openNodePrompt——明确禁止重跑；复用 bootstrapPrompt
+ *   会让 agent 重写已有文件——game 的 scaffold-manifest 被改过，数据风险）；
+ * - **找已有会话复用**（sessionController.list → 过滤 cwd——不是每次新建：
+ *   create-not-resume 是语义错，resume 是「打开」的本义；无已有会话才 create）；
+ * - **workspace 注册**（workspaceRegistry.create——cwd 创建的会话落默认 chat
+ *   workspace 是 DSH 机制；传 workspaceId 会话归属项目 workspace，PRD §7.1 页面 4）。
  */
 export async function openNodeSession(ctx, input = {}) {
   const { projectPath, nodeId } = input
@@ -109,8 +126,95 @@ export async function openNodeSession(ctx, input = {}) {
     // 参数不合契约（写操作参数校验）→ schema-rejected（写侧码，不是读侧码）
     return { ok: false, code: 'schema-rejected', message: 'openNodeSession 需要 projectPath + nodeId' }
   }
-  return createProjectSession(ctx, {
-    cwd: projectPath,
-    config: { action: 'open-node', nodeId },
-  })
+  if (!ctx?.sessionController?.create || !ctx?.sessionController?.resolveAgent) {
+    return { ok: false, code: 'write-failed', message: 'sessionController 不可用（create/resolveAgent 缺失）' }
+  }
+  const controller = ctx.sessionController
+  if (!ctx.sessions?.flush) {
+    return { ok: false, code: 'write-failed', message: 'sessions.flush 缺失（不 flush 不持久化）' }
+  }
+
+  // 1. workspace 注册（会话归属项目 workspace——cwd 创建落默认 chat workspace）
+  let workspaceId = null
+  try {
+    const reg = ctx.workspaceRegistry?.create
+    if (reg) {
+      const ws = await reg(projectPath, projectPath.split('/').pop())
+      workspaceId = ws?.id ?? ws?.workspaceId ?? null
+    }
+  } catch { /* workspace 注册失败不阻塞——cwd 创建仍可用（落 chat workspace） */ }
+
+  // 2. 找已有会话（resume 语义——「打开」= 打开已有；无已有才创建）
+  let existing = null
+  try {
+    const listed = await controller.list({})
+    const items = listed?.items ?? []
+    existing = items.find((s) => s.cwd === projectPath && !s.blank && !s.running) ?? null
+  } catch { /* list 失败——走新建路径（不静默卡死） */ }
+
+  if (existing) {
+    // 3a. 已有会话——resolveAgent + followup 投 openNodePrompt（不含 bootstrap）
+    let agent
+    try {
+      const found = await controller.resolveAgent(existing.sessionId)
+      agent = found && !('error' in found) ? found.agent : null
+    } catch (e) {
+      return { ok: false, code: 'read-failed', message: `resolveAgent 失败：${String(e?.message ?? e).slice(0, 120)}` }
+    }
+    if (!agent) {
+      return { ok: false, code: 'read-failed', message: '无法获取 agent handle（已有会话）' }
+    }
+    try {
+      await agent.followup(createUserMessage({
+        content: [{ type: 'text', text: openNodePrompt(nodeId) }],
+        source: { kind: 'user' },
+      }))
+    } catch (e) {
+      return { ok: false, code: 'write-failed', message: `followup 投指令失败：${String(e?.message ?? e).slice(0, 120)}` }
+    }
+    try {
+      await ctx.sessions.flush(agent.session)
+    } catch (e) {
+      return { ok: false, code: 'write-failed', message: `sessions.flush 失败：${String(e?.message ?? e).slice(0, 120)}` }
+    }
+    return { ok: true, data: { sessionId: existing.sessionId, resumed: true, workspaceId } }
+  }
+
+  // 3b. 无已有会话——创建（workspaceId 优先，cwd 兜底）+ openNodePrompt
+  let created
+  try {
+    created = await controller.create({
+      ...(workspaceId ? { workspaceId } : { cwd: projectPath }),
+    })
+  } catch (e) {
+    return { ok: false, code: 'write-failed', message: `会话创建失败：${String(e?.message ?? e).slice(0, 160)}`, detail: String(e?.message ?? e).slice(0, 160) }
+  }
+  const sid = created?.sessionId ?? created?.id
+  if (!sid) {
+    return { ok: false, code: 'write-failed', message: '会话创建返回无 sessionId', detail: JSON.stringify(created).slice(0, 160) }
+  }
+  let agent
+  try {
+    const found = await controller.resolveAgent(sid)
+    agent = found && !('error' in found) ? found.agent : null
+  } catch (e) {
+    return { ok: false, code: 'read-failed', message: `resolveAgent 失败：${String(e?.message ?? e).slice(0, 120)}` }
+  }
+  if (!agent) {
+    return { ok: false, code: 'read-failed', message: '无法获取 agent handle' }
+  }
+  try {
+    await agent.followup(createUserMessage({
+      content: [{ type: 'text', text: openNodePrompt(nodeId) }],
+      source: { kind: 'user' },
+    }))
+  } catch (e) {
+    return { ok: false, code: 'write-failed', message: `followup 投指令失败：${String(e?.message ?? e).slice(0, 120)}` }
+  }
+  try {
+    await ctx.sessions.flush(agent.session)
+  } catch (e) {
+    return { ok: false, code: 'write-failed', message: `sessions.flush 失败：${String(e?.message ?? e).slice(0, 120)}` }
+  }
+  return { ok: true, data: { sessionId: sid, resumed: false, workspaceId } }
 }

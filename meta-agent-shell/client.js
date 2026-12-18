@@ -304,9 +304,11 @@ window.__ModuleLoader__.load({
           })
           .catch((e) => { if (!cancelled) { setGates([]); setGatesError(String(e?.message ?? e)) } })
       }, [callHost, project.path])
-      // 会话发起状态（打开会话/发起裁决——可见反馈，不静默吞错）
-      const [sessionState, setSessionState] = React.useState(null) //发起中|已发起|失败
-      const [sessionMsg, setSessionMsg] = React.useState(null)
+      // 会话发起状态（两按钮分开 state——团队评审：共享 state 点一个另一个也 disabled）
+      const [openState, setOpenState] = React.useState(null) // 打开会话：发起中|已发起|失败
+      const [openMsg, setOpenMsg] = React.useState(null)
+      const [gateState, setGateState] = React.useState(null) // 发起裁决：发起中|已发起|失败
+      const [gateMsg, setGateMsg] = React.useState(null)
       // 面包屑：← 项目列表
       const breadcrumb = h('div', {
         style: { fontSize: 13, color: 'var(--dsw-alias-text-secondary, #888)', padding: '8px 12px' },
@@ -355,27 +357,29 @@ window.__ModuleLoader__.load({
           h('button', {
             onClick: () => {
               // 打开会话（PRD §7.4「决策走会话」——外壳发起权物理落点：
-              // openNodeSession RPC → M10 创建会话投「打开节点」指令；可见反馈不静默）
-              setSessionState('发起中'); setSessionMsg(null)
+              // openNodeSession RPC → 找已有会话复用/无则创建，投「打开节点」指令；
+              // 可见反馈不静默）
+              setOpenState('发起中'); setOpenMsg(null)
               callHost('openNodeSession', { projectPath: project.path, nodeId: hero?.nodeStep })
                 .then((r) => {
                   const payload = r?.value ?? r
                   if (payload?.ok) {
-                    setSessionState('已发起'); setSessionMsg(`会话已创建（步骤 ${hero?.nodeStep}）——DSH 原生会话在侧栏会话列表`)
+                    const resumed = payload.data?.resumed ? '（复用已有会话）' : '（新建会话）'
+                    setOpenState('已发起'); setOpenMsg(`会话已打开${resumed}——DSH 原生会话在侧栏会话列表`)
                   } else {
-                    setSessionState('失败'); setSessionMsg(payload?.message ?? payload?.error?.message ?? '发起失败')
+                    setOpenState('失败'); setOpenMsg(payload?.message ?? payload?.error?.message ?? '打开失败')
                   }
                 })
-                .catch((e) => { setSessionState('失败'); setSessionMsg(String(e?.message ?? e)) })
+                .catch((e) => { setOpenState('失败'); setOpenMsg(String(e?.message ?? e)) })
             },
-            disabled: sessionState === '发起中',
+            disabled: openState === '发起中',
             style: {
               padding: '8px 16px', borderRadius: 8, cursor: 'pointer',
               background: 'var(--dsw-alias-primary, #247bbf)', color: '#fff', border: 'none',
             },
           }, '打开会话→'),
-          sessionState && h('div', { style: { fontSize: 12, marginTop: 8,
-            color: sessionState === '失败' ? '#c00' : '#2a7' } }, sessionMsg)))
+          openState && h('div', { style: { fontSize: 12, marginTop: 8,
+            color: openState === '失败' ? '#c00' : '#2a7' } }, openMsg)))
       // 5 组流程条（当前组展开子节点；同时只展开一组）
       const currentGroupId = hero?.groupId ?? null
       const groupBars = groups.map((g) => {
@@ -612,19 +616,19 @@ window.__ModuleLoader__.load({
                 // 发起裁决会话（PRD §7.4——外壳只回显、只发起；裁决在会话内
                 // ask_user_question——同一 openNodeSession 通道，nodeId 指向当前步；
                 // 可见反馈不静默）
-                setSessionState('发起中'); setSessionMsg(null)
+                setGateState('发起中'); setGateMsg(null)
                 callHost('openNodeSession', { projectPath: project.path, nodeId: hero?.nodeStep })
                   .then((r) => {
                     const payload = r?.value ?? r
                     if (payload?.ok) {
-                      setSessionState('已发起'); setSessionMsg(`裁决会话已创建（步骤 ${hero?.nodeStep}）——侧栏会话列表`)
+                      setGateState('已发起'); setGateMsg(`裁决会话已创建（步骤 ${hero?.nodeStep}）——侧栏会话列表`)
                     } else {
-                      setSessionState('失败'); setSessionMsg(payload?.message ?? payload?.error?.message ?? '发起失败')
+                      setGateState('失败'); setGateMsg(payload?.message ?? payload?.error?.message ?? '发起失败')
                     }
                   })
-                  .catch((e) => { setSessionState('失败'); setSessionMsg(String(e?.message ?? e)) })
+                  .catch((e) => { setGateState('失败'); setGateMsg(String(e?.message ?? e)) })
               },
-              disabled: sessionState === '发起中',
+              disabled: gateState === '发起中',
               style: {
                 marginTop: 12, padding: '8px 16px', borderRadius: 8, cursor: 'pointer',
                 background: 'var(--dsw-alias-primary, #247bbf)', color: '#fff', border: 'none',

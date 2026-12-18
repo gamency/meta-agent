@@ -19,6 +19,7 @@ function fakeCtx({ createThrow, resolveThrow, noAgent, followupThrow, flushThrow
     calls,
     ctx: {
       sessionController: {
+        list: async () => ({ items: [] }), // 找已有会话（空——走新建路径）
         create: async (input) => {
           if (createThrow) throw new Error(createThrow)
           return { sessionId: 'sess-1', agentPreset: 'standard' }
@@ -121,11 +122,31 @@ test('openNodeSession：参数缺失 → schema-rejected（写操作参数不合
   assert.equal(r2.code, 'schema-rejected')
 })
 
-test('openNodeSession：prompt 带打开节点指令（不含裁决）', async () => {
+test('openNodeSession：prompt 带打开节点指令（不含 bootstrap——T2.4 真机修复）', async () => {
   const { ctx, calls } = fakeCtx()
   const r = await openNodeSession(ctx, { projectPath: '/w/p', nodeId: 5 })
   assert.equal(r.ok, true)
   const text = calls.followup[0].content.map((c) => c.text).join('\n')
   assert.match(text, /open-node/)
   assert.match(text, /"nodeId":5/)
+  assert.doesNotMatch(text, /请按下面的结构化配置块执行 bootstrap/) // 数据风险修复：不含 bootstrap 指令模板
+  assert.match(text, /不要执行 bootstrap/) // 明确禁止重跑（禁令文本保留）
+})
+
+test('openNodeSession：找已有会话复用（resume 语义——不重复创建）', async () => {
+  const agent = { followup: async () => {}, session: { id: 'sess-old' } }
+  const ctx = {
+    sessionController: {
+      list: async () => ({ items: [{ sessionId: 'sess-old', cwd: '/w/p', blank: false, running: false }] }),
+      resolveAgent: async () => ({ agent }),
+      create: async () => { throw new Error('不应被调用') },
+    },
+    sessions: { flush: async () => {} },
+  }
+  const calls = { followup: [] }
+  agent.followup = async (msg) => { calls.followup.push(msg) }
+  const r = await openNodeSession(ctx, { projectPath: '/w/p', nodeId: 5 })
+  assert.equal(r.ok, true)
+  assert.equal(r.data.resumed, true) // 复用已有会话
+  assert.equal(calls.followup.length, 1)
 })
