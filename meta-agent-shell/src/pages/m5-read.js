@@ -30,6 +30,8 @@ const ASSETS = [
   { key: 'prd', step: 1, relDir: 'docs/prd', listDir: true, pick: 'latest-version' }, // PRD-vNN.md 字典序最新
   { key: 'tactical', step: 5, relDir: 'docs/tactical', listDir: true, pick: 'all-md' }, // <上下文>.md 全部
   { key: 'hygiene', step: 6, relPath: 'docs/hygiene-report.md', detail: true }, // docs 根，无子目录
+  // R6 节点对话：runs.md（过程线——参与agent 列——节点 subagent 对话按钮数据源）
+  { key: 'runs', step: 0, relPath: 'docs/memory/runs.md', detail: true },
 ]
 
 /**

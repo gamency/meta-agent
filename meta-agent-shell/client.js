@@ -290,11 +290,14 @@ window.__ModuleLoader__.load({
               schema: 'meta-agent-config/1',
               delivery: String(fd.get('delivery') ?? 'web'),
               complexity: String(fd.get('complexity') ?? 'standard'),
+              description: String(fd.get('description') ?? ''), // R2：描述进 config（步骤 1 种子）
               memory: fd.get('memory') !== null,
               skills: fd.get('skills') !== null,
               constitution: fd.get('constitution') !== null,
               pipeline: fd.get('pipeline') !== null,
-              ...(mode === 'takeover' ? { intake: { source: 'handover', docPath } } : {}),
+              ...(mode === 'takeover'
+                ? { intake: true, docPath } // §3.4：intake/docPath 平级（不是嵌套对象）
+                : {}),
             },
           })
           // gateway 双层信封（同 listProjects）：数据在 r.value
@@ -428,7 +431,7 @@ window.__ModuleLoader__.load({
     }
 
     /** 项目概览面板（M4 契约——HERO + 5 组流程条 + 详情区容器占位）。 */
-    function OverviewPanel({ callHost, project, onBack }) {
+    function OverviewPanel({ callHost, project, onBack, navigateToSession }) {
       const [envelope, setEnvelope] = React.useState(null)
       React.useEffect(() => {
         let cancelled = false
@@ -535,10 +538,10 @@ window.__ModuleLoader__.load({
                 .then((r) => {
                   const payload = r?.value ?? r
                   if (payload?.ok) {
-                    // v2.4 真跳转：ctx.uiWorkspace.openSession(sessionId)——
-                    // DSH 原生会话页（导航 API 已查证：dsh-client-ui-workspace）
+                    // v2.4 真跳转：navigateToSession(sessionId)——prop 传入（apply 作用域
+                    // 构造——OverviewPanel 闭包无 ctx，团队评审阻塞级修复）
                     try {
-                      ctx.uiWorkspace?.openSession(payload.data.sessionId)
+                      navigateToSession?.(payload.data.sessionId)
                       setOpenState('已跳转'); setOpenMsg(`主会话 ${payload.data.sessionId}——已跳转到 DSH 原生会话页`)
                     } catch (e) {
                       setOpenState('已找到'); setOpenMsg(`主会话 ${payload.data.sessionId}——导航失败：${String(e?.message ?? e).slice(0, 60)}（请在侧栏 workspaces/${project.name} 手动找）`)
@@ -743,6 +746,44 @@ window.__ModuleLoader__.load({
                     : it.status === 'pass' ? '通过' : it.status))
             }))
         }
+        // R6 节点对话区（交互流 v1 交互 5——runs.md 参与agent 列：subagent
+        // 对话按钮；主会话节点 12/13/14 →「无 subagent——主会话执行」；无 runs
+        // →「尚无会话」；降级：按钮 title 提示 subagent 位置——subagent 导航 API
+        // 待查（subagent 页是 DSH 原生——在主会话页 subagent 列表））
+        if (details?.runs) {
+          const runsText = details.runs.text
+          const agentForStep = (() => {
+            if (!runsText) return null
+            for (const line of runsText.split('\n')) {
+              const m = line.match(/^\|\s*(\d+)\s*\|[^|]*\|[^|]*\|([^|]*)\|/)
+              if (m && Number(m[1]) === step) {
+                const agents = m[2].split(/[/,，、\s]+/).map((s) => s.trim()).filter(Boolean)
+                if (agents.length) return agents
+              }
+            }
+            return null
+          })()
+          if (agentForStep) {
+            return h('div', { style: { marginTop: 12 } },
+              agentForStep.map((agent) =>
+              h('button', {
+                key: agent,
+                title: `subagent「${agent}」的对话页在主会话页 subagent 列表（节点 ${step}）`,
+                style: {
+                  marginRight: 8, padding: '6px 12px', borderRadius: 6, cursor: 'pointer',
+                  background: '#eee', border: '1px solid #ccc', fontSize: 13,
+                },
+              }, `进入节点对话（${agent}）`)))
+          }
+          if ([12, 13, 14].includes(step)) {
+            return h('div', { style: { marginTop: 12, fontSize: 13, color: '#888' } },
+              '无 subagent——主会话执行（构建部署/交付验收/反馈回流）')
+          }
+          if (runsText && runsText.trim()) {
+            return h('div', { style: { marginTop: 12, fontSize: 13, color: '#888' } },
+              `步骤 ${step} 尚无 runs 记录（过程线未跑）`)
+          }
+        }
         return h('div', { style: { color: '#888', padding: 12 } },
           `步骤 ${step} 的详情组件未接线（第二批：其他步骤详情块）`)
       }
@@ -798,9 +839,9 @@ window.__ModuleLoader__.load({
                   .then((r) => {
                     const payload = r?.value ?? r
                     if (payload?.ok) {
-                      // 真跳转（同打开主会话——裁决在主会话内发起）
+                      // 真跳转（同打开主会话——裁决在主会话内发起）——prop 传入
                       try {
-                        ctx.uiWorkspace?.openSession(payload.data.sessionId)
+                        navigateToSession?.(payload.data.sessionId)
                         setGateState('已跳转'); setGateMsg(`主会话 ${payload.data.sessionId}——已跳转；在主会话内对该节点发起裁决（ask_user_question）`)
                       } catch (e) {
                         setGateState('已定位'); setGateMsg(`主会话 ${payload.data.sessionId}——导航失败，请在侧栏手动找并发起裁决`)
@@ -832,7 +873,7 @@ window.__ModuleLoader__.load({
     /** 主面板（R1——视图三态：list | create | overview；L1 项目列表结构：
      * 顶部栏（标题 + 「+ 新建项目」按钮）→ 统计带 → 项目卡列表——**默认视图无表单**；
      * 点「+ 新建项目」→ 表单视图（顶部栏变「返回项目列表」）；点卡 → 概览）。 */
-    function MainPanel({ callHost }) {
+    function MainPanel({ callHost, navigateToSession }) {
       const [refreshKey, setRefreshKey] = React.useState(0)
       const [view, setView] = React.useState({ mode: 'list', project: null }) // list | create | overview
 
@@ -841,6 +882,7 @@ window.__ModuleLoader__.load({
         return h(OverviewPanel, {
           callHost,
           project: view.project,
+          navigateToSession,
           onBack: () => setView({ mode: 'list', project: null }),
         })
       }
@@ -923,7 +965,12 @@ window.__ModuleLoader__.load({
         ctx.slots.inject('main', () => ctx.slots.register({
           name: 'main',
           key: 'meta-agent-shell',
-        }, () => h(MainPanel, { callHost })))
+        }, () => {
+          // navigateToSession：ctx.uiWorkspace.openSession（apply 作用域可用——OverviewPanel
+          // 闭包无 ctx——prop 传下去，团队评审阻塞级修复）
+          const navigateToSession = (sessionId) => ctx.uiWorkspace?.openSession(sessionId)
+          return h(MainPanel, { callHost, navigateToSession })
+        }))
       },
     }
   },
