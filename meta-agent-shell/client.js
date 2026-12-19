@@ -88,6 +88,8 @@ window.__ModuleLoader__.load({
     /** 项目卡 onClick → onSelect(projectPath)——切片 B：点卡进概览。 */
     function ProjectListPanel({ callHost, refreshKey, onSelect }) {
       const [envelope, setEnvelope] = React.useState(null)
+      const [inbox, setInbox] = React.useState([]) // R4：待决策项（跨项目门禁）
+      const [inboxOpen, setInboxOpen] = React.useState(false)
       React.useEffect(() => {
         let cancelled = false
         callHost('listProjects', {})
@@ -107,6 +109,27 @@ window.__ModuleLoader__.load({
             if (!cancelled) setEnvelope({ ok: false, code: String(e?.message ?? e) })
           })
       }, [callHost, refreshKey])
+      // R4 收件箱数据：项目加载后并行 readGates 聚合（passed_with_reestimate/rejected）
+      React.useEffect(() => {
+        if (!envelope?.ok) return
+        let cancelled = false
+        const projects = envelope.data?.projects ?? []
+        Promise.all(projects.map((p) =>
+          callHost('readGates', { projectPath: p.path })
+            .then((r) => {
+              if (cancelled) return []
+              const payload = r?.value ?? r
+              const gates = payload?.ok ? (payload.data?.gates ?? []) : []
+              return gates.filter((g) =>
+                g.status === 'passed_with_reestimate' || g.status === 'rejected'
+              ).map((g) => ({ project: p, gate: g }))
+            })
+            .catch(() => []),
+        )).then((results) => {
+          if (!cancelled) setInbox(results.flat().filter(Boolean))
+        })
+          return () => { cancelled = true }
+      }, [callHost, envelope?.ok, refreshKey])
       const state = listViewState(envelope)
       if (state === 'loading' || envelope === null) {
         return h('div', { style: { padding: 24 } }, '加载中…')
@@ -137,6 +160,15 @@ window.__ModuleLoader__.load({
       return h('div', null,
         [
           attribution,
+          // R4 待你决策收件箱（统计带琥珀计数 + 点开跨项目清单）
+          inbox.length > 0 && h('button', {
+            onClick: () => setInboxOpen((v) => !v),
+            style: {
+              padding: '4px 10px', fontSize: 12, cursor: 'pointer',
+              background: '#fff7e6', color: '#d9a400',
+              border: '1px solid #d9a400', borderRadius: 4,
+            },
+          }, `待你决策 ${inbox.length} ${inboxOpen ? '▲' : '▼'}`),
           h('div', { style: { display: 'flex', gap: 16, padding: 8, fontSize: 13, color: '#555' } },
             [
               h('span', null, `共 ${stats.total}`),
@@ -144,6 +176,47 @@ window.__ModuleLoader__.load({
               h('span', null, `运行中 ${stats.running}`),
               h('span', null, `驳回 ${stats.rejected}`),
             ]),
+          inboxOpen && h('div', {
+            style: {
+              margin: '4px 12px', padding: 12, borderRadius: 8,
+              background: '#fffbe6', border: '1px solid #d9a400',
+            },
+          },
+            h('div', { style: { fontWeight: 600, marginBottom: 8 } }, '待你决策（跨项目）'),
+            inbox.length === 0
+              ? h('div', { style: { fontSize: 13, color: '#888' } }, '暂无待决策项')
+              : inbox.map(({ project, gate }) =>
+              h('div', {
+                key: `${project.id}-${gate.nodeId}`,
+                style: {
+                  display: 'flex', justifyContent: 'space-between', alignItems: 'center',
+                  padding: '6px 8px', marginBottom: 4, fontSize: 13,
+                  borderBottom: '1px solid #eee',
+                },
+              },
+                h('div', null,
+                  h('strong', null, `${project.name} · ${gate.nodeId} 门禁`),
+                  h('span', {
+                    style: {
+                      marginLeft: 8, fontSize: 12,
+                      color: gate.status === 'rejected' ? '#c00' : '#d9a400',
+                    },
+                  },
+                    gate.status === 'rejected' ? '驳回' : '部分通过（待重估）'),
+                  (gate.reestimate ?? []).length > 0 && h('div', {
+                    style: { fontSize: 12, color: '#888', marginTop: 2 },
+                  }, `待重估项：${(gate.reestimate ?? []).join('；')}`)),
+                h('button', {
+                  onClick: () => onSelect?.({
+                    path: project.path, name: project.name,
+                    step: gate.nodeId, state: gate.status,
+                  }),
+                  style: {
+                    padding: '4px 12px', borderRadius: 6, cursor: 'pointer',
+                    background: 'var(--dsw-alias-primary, #247bbf)', color: '#fff',
+                    border: 'none', fontSize: 12,
+                  },
+                }, '去处理')))),
           projects.map((p) => {
             const c = cardFromProject(p)
             const tokenText = c.token === null ? '—' : String(c.token)
@@ -185,18 +258,28 @@ window.__ModuleLoader__.load({
         ])
     }
 
-    /** 新建项目表单（cwd 路径字段——不硬编码；onCreated 刷新列表）。 */
-    function CreateProjectForm({ callHost, onCreated }) {
+    /** 新建项目表单（R2——PRD §7.1 页面 2 字段补全：入口二选一 fresh/takeover +
+     * 接手文档位置 + 项目名 + 描述 + 路径 + 交付类型/复杂度 select +
+     * 方法论四组件 checkbox + Generate/取消）。 */
+    function CreateProjectForm({ callHost, onCreated, onCancel }) {
       const [state, setState] = React.useState(null) // creating|success|failed
       const [msg, setMsg] = React.useState(null)
+      const [mode, setMode] = React.useState('fresh') // 'fresh' | 'takeover'
       async function submit(e) {
         e.preventDefault()
-        const form = e.target
-        const name = new FormData(form).get('name')
-        const cwd = new FormData(form).get('cwd')
+        const fd = new FormData(e.target)
+        const name = String(fd.get('name') ?? '')
+        const cwd = String(fd.get('cwd') ?? '')
         if (!name || !cwd) {
-          setState('failed'); setMsg('项目名和路径都必填')
-          return
+          setState('failed'); setMsg('项目名和路径都必填'); return
+        }
+        if (/\//.test(name)) {
+          setState('failed'); setMsg('项目名不能包含 /'); return
+        }
+        // takeover 模式：文档位置必填
+        const docPath = String(fd.get('docPath') ?? '')
+        if (mode === 'takeover' && !docPath) {
+          setState('failed'); setMsg('接手项目必须填文档位置'); return
         }
         setState('creating'); setMsg(null)
         try {
@@ -204,16 +287,22 @@ window.__ModuleLoader__.load({
             cwd,
             projectName: name,
             config: {
-              schema: 'meta-agent-config/1', delivery: 'web', complexity: 'std',
-              memory: true, skills: true, constitution: true, pipeline: true,
+              schema: 'meta-agent-config/1',
+              delivery: String(fd.get('delivery') ?? 'web'),
+              complexity: String(fd.get('complexity') ?? 'standard'),
+              memory: fd.get('memory') !== null,
+              skills: fd.get('skills') !== null,
+              constitution: fd.get('constitution') !== null,
+              pipeline: fd.get('pipeline') !== null,
+              ...(mode === 'takeover' ? { intake: { source: 'handover', docPath } } : {}),
             },
           })
           // gateway 双层信封（同 listProjects）：数据在 r.value
           const payload = r?.value ?? r
           if (payload?.ok) {
             setState('success')
-            setMsg(`项目已登记：${name}`)
-            onCreated?.() // 刷新列表
+            setMsg(mode === 'takeover' ? `接手项目已登记：${name}（Intake 待执行）` : `项目已登记：${name}`)
+            onCreated?.() // 回列表（成功）
           } else {
             setState('failed')
             const msg2 = payload?.message ?? payload?.error?.message
@@ -223,20 +312,92 @@ window.__ModuleLoader__.load({
           setState('failed'); setMsg(String(err?.message ?? err))
         }
       }
-      return h('form', { onSubmit: submit, style: { padding: 12, margin: '8px 12px' } },
-        h('input', {
-          name: 'name', placeholder: '项目名（如 meter-app）',
-          style: { padding: 8, width: '40%', marginRight: 8 },
-        }),
-        h('input', {
-          name: 'cwd', placeholder: '项目路径（如 /w/meter-app）',
-          style: { padding: 8, width: '35%', marginRight: 8 },
-        }),
-        h('button', {
-          type: 'submit',
-          disabled: state === 'creating',
-          style: { padding: '8px 16px' },
-        }, state === 'creating' ? '创建中…' : '新建项目'),
+      const inputStyle = { width: '100%', padding: 8, border: '1px solid #ccc', borderRadius: 4 }
+      const labelStyle = { display: 'block', marginBottom: 4, fontWeight: 600 }
+      const hintStyle = { fontSize: 12, color: '#888', marginTop: 4 }
+      return h('form', { onSubmit: submit, style: { padding: 16, maxWidth: 720 } },
+        // 1. 入口二选一（顶部）
+        h('div', { style: { marginBottom: 16 } },
+          h('label', { style: { display: 'block', marginBottom: 8, fontWeight: 600 } }, '入口选择'),
+          h('label', { style: { marginRight: 24 } }, [
+            h('input', {
+              type: 'radio', name: 'mode', value: 'fresh',
+              checked: mode === 'fresh', onChange: () => setMode('fresh'),
+            }),
+            '  全新项目——从一个 Idea 开始',
+          ]),
+          h('label', null, [
+            h('input', {
+              type: 'radio', name: 'mode', value: 'takeover',
+              checked: mode === 'takeover', onChange: () => setMode('takeover'),
+            }),
+            '  接手项目（Intake）——已有文档/代码，需要摄入与补全',
+          ])),
+        // 2. 接手项目时的文档位置（仅 takeover 显示）
+        mode === 'takeover' && h('div', { style: { marginBottom: 16 } },
+          h('label', { style: labelStyle }, '项目文档位置 *'),
+          h('input', {
+            name: 'docPath', placeholder: '目录路径或文件路径（如 /path/to/docs）',
+            style: inputStyle, required: true,
+          }),
+          h('div', { style: hintStyle },
+            '支持目录和多个文件路径；填目录时 Intake 自动扫描。若目录已含 docs/state.md，会提示可直接断点续跑。')),
+        // 3. 共用字段
+        h('div', { style: { marginBottom: 16 } },
+          h('label', { style: labelStyle }, '项目名称 *'),
+          h('input', { name: 'name', placeholder: '如 meter-app', style: inputStyle, required: true }),
+          h('div', { style: hintStyle }, '校验：非空、不含 /')),
+        h('div', { style: { marginBottom: 16 } },
+          h('label', { style: labelStyle }, '一句话描述'),
+          h('textarea', {
+            name: 'description', rows: 2,
+            placeholder: '一句话描述项目（步骤 1 初始种子）', style: inputStyle,
+          })),
+        h('div', { style: { marginBottom: 16 } },
+          h('label', { style: labelStyle }, '项目路径/目录 *'),
+          h('input', { name: 'cwd', placeholder: '如 /w/meter-app', style: inputStyle, required: true })),
+        h('div', { style: { marginBottom: 16, display: 'flex', gap: 24 } },
+          h('div', null,
+            h('label', { style: labelStyle }, '交付类型'),
+            h('select', { name: 'delivery', defaultValue: 'web', style: { padding: 8 } }, [
+              h('option', { value: 'backend' }, '纯后端'),
+              h('option', { value: 'web' }, 'Web'),
+              h('option', { value: 'app' }, 'App'),
+              h('option', { value: 'mixed' }, '混合'),
+            ])),
+          h('div', null,
+            h('label', { style: labelStyle }, '复杂度档位'),
+            h('select', { name: 'complexity', defaultValue: 'standard', style: { padding: 8 } }, [
+              h('option', { value: 'light' }, '轻量'),
+              h('option', { value: 'standard' }, '标准（推荐）'),
+              h('option', { value: 'full' }, '完整'),
+            ]))),
+        // 4. 方法论四组件
+        h('div', { style: { marginBottom: 16 } },
+          h('label', { style: labelStyle }, '方法论配置'),
+          ['memory', 'skills', 'constitution', 'pipeline'].map((k) =>
+            h('label', { key: k, style: { marginRight: 16 } }, [
+              h('input', { type: 'checkbox', name: k, defaultChecked: true }),
+              ` ${k}`,
+            ]))),
+        // 5. 按钮
+        h('div', { style: { display: 'flex', gap: 12, marginTop: 24 } },
+          h('button', {
+            type: 'submit', disabled: state === 'creating',
+            style: {
+              padding: '10px 24px', borderRadius: 8, cursor: 'pointer',
+              background: 'var(--dsw-alias-primary, #247bbf)', color: '#fff',
+              border: 'none', fontWeight: 600,
+            },
+          }, state === 'creating' ? '创建中…' : 'Generate（新建）'),
+          h('button', {
+            type: 'button', onClick: () => onCancel?.(),
+            style: {
+              padding: '10px 24px', borderRadius: 8, cursor: 'pointer',
+              background: '#eee', border: '1px solid #ccc',
+            },
+          }, '取消')),
+        // 状态提示
         state === 'success' && h('div', { style: { color: '#2a7', marginTop: 8 } }, msg),
         state === 'failed' && h('div', { style: { color: '#c00', marginTop: 8 } }, msg))
     }
@@ -316,11 +477,22 @@ window.__ModuleLoader__.load({
         h('span', { onClick: onBack, style: { cursor: 'pointer' } }, '← 项目列表'),
         h('span', null, ' / '),
         h('strong', null, project.name))
+      // R3 退路视图：页面标题 `Meta-Agent · <项目名>` + 提示条（说明可从会话页 tab 查看——
+      // 理想路径实现后提示条可删/隐藏）
+      const fallbackTitle = h('h2', {
+        style: { margin: 0, fontSize: 18, padding: '8px 16px', borderBottom: '1px solid #eee' },
+      }, `Meta-Agent · ${project.name}`)
+      const fallbackHint = h('div', {
+        style: {
+          padding: 8, fontSize: 12, color: '#888',
+          background: '#f5f5f5', borderRadius: 4, margin: '8px 12px',
+        },
+      }, `项目概览（插件内视图——也可从会话页的「${project.name} Overview」tab 查看）`)
       if (state === 'loading' || envelope === null) {
-        return h('div', null, [breadcrumb, h('div', { style: { padding: 24 } }, '加载中…')])
+        return h('div', null, [fallbackTitle, fallbackHint, breadcrumb, h('div', { style: { padding: 24 } }, '加载中…')])
       }
       if (state === 'error') {
-        return h('div', null, [breadcrumb,
+        return h('div', null, [fallbackTitle, fallbackHint, breadcrumb,
           h('div', { style: { padding: 48, textAlign: 'center' } },
             h('h2', null, `概览加载失败（${envelope.code}）`),
             h('button', { onClick: onBack, style: { marginTop: 12 } }, '← 返回项目列表'))])
@@ -648,7 +820,7 @@ window.__ModuleLoader__.load({
         : null
 
       return h('div', null,
-        [breadcrumb, attribution,
+        [fallbackTitle, fallbackHint, breadcrumb, attribution,
           gatesError && h('div', {
             style: { padding: 8, fontSize: 12, color: '#c00', background: '#fff0f0', borderRadius: 4, margin: '8px 12px' },
           }, `门禁读取失败：${String(gatesError).slice(0, 100)}`),
@@ -697,6 +869,7 @@ window.__ModuleLoader__.load({
               setRefreshKey((k) => k + 1)
               setView({ mode: 'list', project: null }) // 成功后回列表（理想路径跳主会话待导航 API）
             },
+            onCancel: () => setView({ mode: 'list', project: null }), // 取消回列表
           }))
       }
 
