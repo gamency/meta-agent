@@ -22,7 +22,10 @@
  * - readAsset(ctx, projectPath, relPath) → M5/host-read readAsset
  * - appendRegistry(record) → M8 appendRegistry（无 ctx）
  */
-export const FLOW_TIMEOUT_MS = 120_000 // F5：超时 120s 转失败态（不取消会话）
+export const FLOW_TIMEOUT_MS = 300_000 // F5：超时 300s 转失败态（不取消会话）
+// 实证调整（2026-12-20）：原 120s 不够——bootstrap agent 实际产出 state.md
+// 需 ~3 分钟（session --mnt-ai-storage-game-game-2--：23:05 创建 → 23:08:43 写出），
+// 120s 在 23:07 超时 → 未登记 → 列表空。300s 覆盖实证时长。
 export const POLL_INTERVAL_MS = 1_500 // 轮询间隔 1.5s（不刷屏、不过慢）
 
 /**

@@ -40,7 +40,7 @@ export function getDomainHandle() {
 class ShellApi extends TypertRemoteService {
   // 逐个删定位（S1 实证 fs 是 service；sessionController/sessions 最初报错证明是
   // cordis service；typert 来源不可信——删掉，T2.4 挂起诊断）
-  static inject = ['sessionController', 'sessions', 'fs']
+  static inject = ['sessionController', 'sessions', 'fs', 'workspaceRegistry']
 
   constructor(ctx) {
 

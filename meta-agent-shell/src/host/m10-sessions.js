@@ -23,6 +23,7 @@
  * 归因码（§3.1）：写操作失败全用写侧码（write-failed）；读操作用 read-failed。
  */
 import { createUserMessage } from '@deepseek-ai/dsh-llm'
+import { mkdirSync } from 'node:fs'
 
 /** 新建项目 prompt（bootstrap 指令——S4 实证结构化块完整到达）。 */
 function bootstrapPrompt(config) {
@@ -67,16 +68,25 @@ export async function createProjectSession(ctx, input = {}) {
   let created
   try {
     // workspace 注册（v2.4——项目 workspace 文件夹：左侧 workspaces 可见；
-    // 会话归属项目 workspace 不落默认 chat workspace；create 失败降级 cwd）
+    // 会话归属项目 workspace 不落默认 chat workspace）。
+    // **根因**：workspaceRegistry.create 要求目录已存在（stat().isDirectory()
+    // 校验）——新建项目时目录还不存在（agent 才创建）→ 注册抛错被吞 → 降级 cwd
+    // → 会话落 chat workspace。修：先 mkdirSync 建目录（Host 侧，非客户端 mkdir），
+    // 再注册；注册失败归因可见（不静默吞）。
     let workspaceId = input.workspaceId
     if (!workspaceId && cwd) {
       try {
+        // 预建目录（agent 产出前——workspace 注册要求目录存在）
+        try { mkdirSync(cwd, { recursive: true }) } catch { /* 目录已存在或建失败——继续，注册时再判 */ }
         const reg = ctx.workspaceRegistry?.create
         if (reg) {
           const ws = await reg(cwd, cwd.split('/').pop())
           workspaceId = ws?.id ?? ws?.workspaceId ?? null
         }
-      } catch { /* workspace 已存在/注册失败——降级 cwd（会话落 chat workspace） */ }
+      } catch (e) {
+        // 注册失败可见归因（不静默吞——用户需要知道 workspace 没建成功）
+        console.warn('[meta-agent-shell] workspaceRegistry.create 失败:', String(e?.message ?? e))
+      }
     }
     created = await controller.create({
       ...(sessionId ? { sessionId } : {}),
@@ -145,7 +155,10 @@ export async function openMainSession(ctx, input = {}) {
       const ws = await reg(projectPath, projectPath.split('/').pop())
       workspaceId = ws?.id ?? ws?.workspaceId ?? null
     }
-  } catch { /* workspace 注册失败不阻塞 */ }
+  } catch (e) {
+    // 注册失败可见归因（不静默吞——用户需要知道 workspace 没建成功）
+    console.warn('[meta-agent-shell] openMainSession workspaceRegistry.create 失败:', String(e?.message ?? e))
+  }
 
   // 2. 找项目主会话（cwd === projectPath 的非 blank 会话——v2.4：一个项目
   // 一个主会话；不是每节点一个）

@@ -101,8 +101,8 @@ test('并行读：六资产并发调用 readers（含 listDir）', async () => {
     },
   }
   await readProjectView({ projectPath: '/p', readers, context: {} })
-  // state/scaffold/hygiene 3 readAsset + PRD（listDir+readAsset 最新）2 + tactical（listDir+readAsset）2 + config 1 = 8
-  assert.equal(calls.length, 8)
+  // state/scaffold/hygiene/runs 4 readAsset + PRD（listDir+readAsset 最新）2 + tactical（listDir+readAsset）2 + config 1 = 9
+  assert.equal(calls.length, 9)
   assert.ok(calls.includes('list:docs/prd'))
   assert.ok(calls.includes('list:docs/tactical'))
   assert.ok(calls.includes('docs/prd/PRD-v03.md')) // 字典序最新被选
