@@ -78,14 +78,22 @@ export async function createProjectSession(ctx, input = {}) {
       try {
         // 预建目录（agent 产出前——workspace 注册要求目录存在）
         try { mkdirSync(cwd, { recursive: true }) } catch { /* 目录已存在或建失败——继续，注册时再判 */ }
-        const reg = ctx.workspaceRegistry?.create
-        if (reg) {
-          const ws = await reg(cwd, cwd.split('/').pop())
-          workspaceId = ws?.id ?? ws?.workspaceId ?? null
+        // **根因**：不能解构方法引用（const reg = ctx.workspaceRegistry?.create）
+        // 再调用——JS this 绑定丢失 → create 内部 this.enqueueOperation 报
+        // "Cannot read properties of undefined"（diag-workspace.log 实证）。
+        // 必须直接在对象上调用，保持 this 绑定。
+        if (ctx.workspaceRegistry?.create) {
+          try {
+            const ws = await ctx.workspaceRegistry.create(cwd, cwd.split('/').pop())
+            workspaceId = ws?.id ?? ws?.workspaceId ?? null
+          } catch (e) {
+            // 注册失败可见归因（不静默吞——用户需要知道 workspace 没建成功）
+            console.warn('[meta-agent-shell] workspaceRegistry.create 失败:', String(e?.message ?? e))
+          }
         }
       } catch (e) {
-        // 注册失败可见归因（不静默吞——用户需要知道 workspace 没建成功）
-        console.warn('[meta-agent-shell] workspaceRegistry.create 失败:', String(e?.message ?? e))
+        // 注册块异常可见归因（不静默吞）
+        console.warn('[meta-agent-shell] workspace 注册块异常:', String(e?.message ?? e))
       }
     }
     created = await controller.create({
@@ -148,11 +156,13 @@ export async function openMainSession(ctx, input = {}) {
     return { ok: false, code: 'write-failed', message: 'sessionController.list 不可用' }
   }
   // 1. workspace 注册（项目 workspace 文件夹——侧栏可见）
+  // **根因**：不能解构方法引用（const reg = ctx.workspaceRegistry?.create）
+  // 再调用——JS this 绑定丢失 → create 内部 this.enqueueOperation 报错。
+  // 必须直接在对象上调用，保持 this 绑定。
   let workspaceId = null
   try {
-    const reg = ctx.workspaceRegistry?.create
-    if (reg) {
-      const ws = await reg(projectPath, projectPath.split('/').pop())
+    if (ctx.workspaceRegistry?.create) {
+      const ws = await ctx.workspaceRegistry.create(projectPath, projectPath.split('/').pop())
       workspaceId = ws?.id ?? ws?.workspaceId ?? null
     }
   } catch (e) {
