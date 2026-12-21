@@ -96,10 +96,12 @@ export async function createProjectSession(ctx, input = {}) {
         console.warn('[meta-agent-shell] workspace 注册块异常:', String(e?.message ?? e))
       }
     }
+    // DSH 明确：session.create accepts workspaceId or cwd, not both——
+    // workspaceId 存在时只传 workspaceId（会话归项目 workspace），
+    // 否则降级 cwd（落 chat workspace）。
     created = await controller.create({
       ...(sessionId ? { sessionId } : {}),
-      ...(workspaceId ? { workspaceId } : {}),
-      ...(cwd ? { cwd } : {}),
+      ...(workspaceId ? { workspaceId } : { cwd }),
     })
   } catch (e) {
     // create 是写操作——失败用写侧码（透传原因不吞）
