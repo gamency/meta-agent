@@ -158,6 +158,9 @@ export async function openMainSession(ctx, input = {}) {
     return { ok: false, code: 'write-failed', message: 'sessionController.list 不可用' }
   }
   // 1. workspace 注册（项目 workspace 文件夹——侧栏可见）
+  // **幂等性**：workspaceRegistry.create 内部 createCanonical 查 entities Map
+  // 同 path 返回已有——同一实例内重复调用安全（不会建重名 workspace）。
+  // 目录已存在时直接返回已有 Workspace，不新建。
   // **根因**：不能解构方法引用（const reg = ctx.workspaceRegistry?.create）
   // 再调用——JS this 绑定丢失 → create 内部 this.enqueueOperation 报错。
   // 必须直接在对象上调用，保持 this 绑定。

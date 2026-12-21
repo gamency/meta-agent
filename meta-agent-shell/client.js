@@ -261,7 +261,7 @@ window.__ModuleLoader__.load({
     /** 新建项目表单（R2——PRD §7.1 页面 2 字段补全：入口二选一 fresh/takeover +
      * 接手文档位置 + 项目名 + 描述 + 路径 + 交付类型/复杂度 select +
      * 方法论四组件 checkbox + Generate/取消）。 */
-    function CreateProjectForm({ callHost, onCreated, onCancel }) {
+    function CreateProjectForm({ callHost, onCreated, onCancel, navigateToSession }) {
       const [state, setState] = React.useState(null) // creating|success|failed
       const [msg, setMsg] = React.useState(null)
       const [mode, setMode] = React.useState('fresh') // 'fresh' | 'takeover'
@@ -305,6 +305,9 @@ window.__ModuleLoader__.load({
           if (payload?.ok) {
             setState('success')
             setMsg(mode === 'takeover' ? `接手项目已登记：${name}（Intake 待执行）` : `项目已登记：${name}`)
+            // 交互流 v1 交互 2：新建成功 → 跳主会话 Chat tab（交互 2 完整验收）
+            const sid = payload.data?.sessionId
+            if (sid) navigateToSession?.(sid)
             onCreated?.() // 回列表（成功）
           } else {
             setState('failed')
@@ -471,6 +474,7 @@ window.__ModuleLoader__.load({
       // 会话发起状态（两按钮分开 state——团队评审：共享 state 点一个另一个也 disabled）
       const [openState, setOpenState] = React.useState(null) // 打开会话：发起中|已发起|失败
       const [openMsg, setOpenMsg] = React.useState(null)
+      const [mainSessionId, setMainSessionId] = React.useState(null) // openMainSession 返回的 sessionId（详情区节点对话跳转用）
       const [gateState, setGateState] = React.useState(null) // 发起裁决：发起中|已发起|失败
       const [gateMsg, setGateMsg] = React.useState(null)
       // 面包屑：← 项目列表
@@ -538,6 +542,8 @@ window.__ModuleLoader__.load({
                 .then((r) => {
                   const payload = r?.value ?? r
                   if (payload?.ok) {
+                  // 存储 mainSessionId（详情区节点对话跳转用）
+                  setMainSessionId(payload.data.sessionId)
                     // v2.4 真跳转：navigateToSession(sessionId)——prop 传入（apply 作用域
                     // 构造——OverviewPanel 闭包无 ctx，团队评审阻塞级修复）
                     try {
@@ -671,7 +677,7 @@ window.__ModuleLoader__.load({
       const TACTICAL_SIX = ['聚合', '状态机', '表结构', '接口契约', '不变量', '规则回链']
 
       /** 详情区路由（按当前步——PRD=1/战术=5/hygiene=6，其他占位）。 */
-      function DetailRouter({ step, details }) {
+      function DetailRouter({ step, details, onEnterNodeDialog }) {
         if (step === 1 && details?.prd) {
           // 未生成（exists:false）→ 琥珀「未生成」——不是「解析失败」（PRD §9 归因）
           if (details.prd.exists === false) {
@@ -755,7 +761,10 @@ window.__ModuleLoader__.load({
           const agentForStep = (() => {
             if (!runsText) return null
             for (const line of runsText.split('\n')) {
-              const m = line.match(/^\|\s*(\d+)\s*\|[^|]*\|[^|]*\|([^|]*)\|/)
+              // **正则修正**（团队评审 Bug 1）：只跳 1 列（runID），捕获第 3 列
+              // （参与agent）。原正则跳了 2 列，捕获到第 4 列（输入引用）。
+              // runs.md 行：| 阶段 | runID | 参与agent | 输入引用 | 输出引用 | 耗时 |
+              const m = line.match(/^\|\s*(\d+)\s*\|[^|]*\|([^|]*)\|/)
               if (m && Number(m[1]) === step) {
                 const agents = m[2].split(/[/,，、\s]+/).map((s) => s.trim()).filter(Boolean)
                 if (agents.length) return agents
@@ -768,6 +777,10 @@ window.__ModuleLoader__.load({
               agentForStep.map((agent) =>
               h('button', {
                 key: agent,
+                // **onClick**（团队评审 Bug 2）：跳主会话页 + 提示 subagent 位置
+                // subagent 对话页是 DSH 原生（在主会话页 subagent 列表）——
+                // 通过 OverviewPanel 的回调跳主会话 + 提示。
+                onClick: () => onEnterNodeDialog?.(agent, step),
                 title: `subagent「${agent}」的对话页在主会话页 subagent 列表（节点 ${step}）`,
                 style: {
                   marginRight: 8, padding: '6px 12px', borderRadius: 6, cursor: 'pointer',
@@ -798,7 +811,16 @@ window.__ModuleLoader__.load({
         },
       },
         h('div', { style: { fontSize: 16, fontWeight: 600 } }, `步骤 ${hero?.nodeStep ?? '—'} · ${hero?.nodeTitle ?? '—'} · ${hero?.state ?? 'empty'}`),
-        h(DetailRouter, { step: hero?.nodeStep, details: data?.details ?? {} }))
+        // onEnterNodeDialog：进入节点对话按钮回调——跳主会话 + 提示 subagent 位置
+        // （navigateToSession 需要 sessionId——存储 openMainSession 返回的）
+        h(DetailRouter, {
+          step: hero?.nodeStep,
+          details: data?.details ?? {},
+          onEnterNodeDialog: (agent, nodeStep) => {
+            if (mainSessionId) navigateToSession?.(mainSessionId)
+            setOpenState('已跳转'); setOpenMsg(`subagent「${agent}」的对话页在主会话页 subagent 列表（节点 ${nodeStep}）`)
+          },
+        }))
       // 门禁块（切片 D：T3.2 门禁回显——三态染色 + 待重估项 + 发起裁决会话；
       // 外壳不写 verdict——「发起裁决会话」跳 DSH 原生会话）
       const currentGate = gates?.find((g) => String(g.nodeId) === String(hero?.nodeStep ?? '')) ?? gates?.[0]
@@ -907,9 +929,10 @@ window.__ModuleLoader__.load({
           }, '← 返回项目列表')),
           h(CreateProjectForm, {
             callHost,
+            navigateToSession,
             onCreated: () => {
               setRefreshKey((k) => k + 1)
-              setView({ mode: 'list', project: null }) // 成功后回列表（理想路径跳主会话待导航 API）
+              setView({ mode: 'list', project: null }) // 成功后回列表
             },
             onCancel: () => setView({ mode: 'list', project: null }), // 取消回列表
           }))
