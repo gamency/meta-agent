@@ -32,6 +32,8 @@ const ASSETS = [
   { key: 'hygiene', step: 6, relPath: 'docs/hygiene-report.md', detail: true }, // docs 根，无子目录
   // R6 节点对话：runs.md（过程线——参与agent 列——节点 subagent 对话按钮数据源）
   { key: 'runs', step: 0, relPath: 'docs/memory/runs.md', detail: true },
+  // 切片 E：0T 接手——intake-report.md（阶段映射表——仅 Takeover 有，Fresh 不建）
+  { key: 'intake', step: 0, relPath: 'docs/intake/intake-report.md', detail: true },
 ]
 
 /**

@@ -676,6 +676,28 @@ window.__ModuleLoader__.load({
       ]
       const TACTICAL_SIX = ['聚合', '状态机', '表结构', '接口契约', '不变量', '规则回链']
 
+      /** parseIntake（切片 E：0T 接手详情区——阶段映射表解析）。
+       * intake-report.md 行格式（SPEC-02 §十一）：
+       * | 阶段 | 映射状态 | 质量初评 | 证据引用 | 用户裁决 |
+       * 映射状态：可信 / 部分 / 缺失 / 存疑。 */
+      function parseIntake(text) {
+        if (typeof text !== 'string' || text.trim() === '') return null
+        const stages = []
+        const stats = { trusted: 0, partial: 0, missing: 0, uncertain: 0 }
+        for (const line of text.split('\n')) {
+          const m = line.match(/^\|\s*(\d+)\s*\|\s*(可信|部分|缺失|存疑)\s*\|\s*([^|]*)\|\s*([^|]*)\|\s*([^|]*)\|/)
+          if (m) {
+            const status = m[2]
+            stats[status === '可信' ? 'trusted' : status === '部分' ? 'partial' : status === '缺失' ? 'missing' : 'uncertain']++
+            stages.push({
+              step: Number(m[1]), status,
+              quality: m[3].trim(), evidence: m[4].trim(), verdict: m[5].trim(),
+            })
+          }
+        }
+        return stages.length ? { stages, stats } : null
+      }
+
       /** 详情区路由（按当前步——PRD=1/战术=5/hygiene=6，其他占位）。 */
       function DetailRouter({ step, details, onEnterNodeDialog }) {
         if (step === 1 && details?.prd) {
@@ -751,6 +773,54 @@ window.__ModuleLoader__.load({
                     : it.status === 'partial' ? '部分'
                     : it.status === 'pass' ? '通过' : it.status))
             }))
+        }
+        // 切片 E：0T 接手详情区（SPEC-02 §十一——intake-report.md
+        // 阶段映射表：0-14 | 映射状态 | 质量初评 | 证据 | 裁决）
+        if (details?.intake) {
+          if (details.intake.exists === false) {
+            return h('div', { style: { marginTop: 12, fontSize: 13, color: '#888' } },
+              '无 0T 接手记录（Fresh 模式）')
+          }
+          const intake = parseIntake(details.intake.text)
+          if (!intake) {
+            return h('div', { style: amberStyle }, '0T 接手映射表解析失败（畸形内容）')
+          }
+          const s = intake.stats
+          const statColor = (n, key) => n > 0 ? '#333' : '#999'
+          // 映射状态中文映射 + 颜色
+          const STATUS_COLOR = { 可信: '#2a7', 部分: '#d9a400', 缺失: '#c00', 存疑: '#888' }
+          return h('div', { style: { marginTop: 12 } },
+            // 统计条
+            h('div', { style: {
+              display: 'flex', gap: 16, padding: '6px 8px', fontSize: 13,
+              background: '#f5f5f5', borderRadius: 6, marginBottom: 8,
+            } },
+            ['可信', '部分', '缺失', '存疑'].map((label, i) => {
+              const key = ['trusted', 'partial', 'missing', 'uncertain'][i]
+              const n = s[key]
+              return h('div', { key: label, style: { color: statColor(n, key) } },
+                `${label} ${n}`)
+              }),
+            ),
+            // 映射表
+            intake.stages.map((row) =>
+            h('div', {
+              key: row.step,
+              style: {
+                display: 'flex', justifyContent: 'space-between', alignItems: 'center',
+                padding: '6px 8px', fontSize: 13,
+                borderBottom: '1px solid #eee',
+              },
+            },
+            h('div', { style: { display: 'flex', gap: 16, alignItems: 'center' } },
+              h('strong', null, `步骤 ${row.step}`),
+              h('span', { style: { color: STATUS_COLOR[row.status] || '#333' } }, row.status),
+            ),
+            h('div', { style: { color: '#888', fontSize: 12 } }, row.quality || '—'),
+            h('div', { style: { color: '#888', fontSize: 12 } }, row.evidence || '—'),
+            row.verdict ? h('div', { style: { color: '#d9a400', fontSize: 12 } }, row.verdict) : null,
+            )
+          ))
         }
         // R6 节点对话区（交互流 v1 交互 5——runs.md 参与agent 列：subagent
         // 对话按钮；主会话节点 12/13/14 →「无 subagent——主会话执行」；无 runs
