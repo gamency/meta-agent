@@ -64,7 +64,9 @@ test('create 失败 → failed 态透传（写侧码）', async () => {
   assert.equal(f.stats().readCalls, 0) // 没轮询
 })
 
-test('轮询超时 → failed 态（不取消会话——agent 继续跑，可重试检测）', async () => {
+test('轮询超时 → 仍登记项目（成功 + stateDetected:false，不阻塞显示）', async () => {
+  // 用户反馈实证：agent 实际需 ~10 分钟，300s 窗口不够——但项目/会话已创建，
+  // 不该不显示。超时 ≠ 失败：仍登记项目（state 标记待续），列表能显示。
   const f = fakeReaders({
     createResult: { ok: true, data: { sessionId: 's1' } },
     readAssetSeq: [false], // state.md 永不出现
@@ -72,14 +74,15 @@ test('轮询超时 → failed 态（不取消会话——agent 继续跑，可�
   })
   const states = []
   const r = await createProjectFlow(
-    null, { ...input, timeoutMs: 50, pollIntervalMs: 10 }, // 测试注入短超时（生产 120s）
+    null, { ...input, timeoutMs: 50, pollIntervalMs: 10 }, // 测试注入短超时
     f.readers, (s) => states.push(s))
-  assert.equal(r.ok, false)
-  assert.equal(r.code, 'read-failed')
-  assert.match(r.message, /轮询超时/)
-  assert.equal(r.data.sessionId, 's1') // 结构化 sessionId——重试回传（不重复 create）
-  assert.deepEqual(states, ['creating', 'creating', 'failed'])
-  assert.equal(f.stats().registerCalls, 0) // 超时没到登记步
+  assert.equal(r.ok, true) // 超时 ≠ 失败——仍登记
+  assert.equal(r.data.sessionId, 's1')
+  assert.equal(r.data.registered, true)
+  assert.equal(r.data.stateDetected, false) // state.md 未在窗口内出现——标记待续
+  assert.match(r.data.record.name, /meter-app/)
+  assert.deepEqual(states, ['creating', 'creating', 'detecting', 'success'])
+  assert.equal(f.stats().registerCalls, 1) // 超时路径仍登记
 })
 
 test('重试检测：回传 sessionId 跳过 create（不重复创建会话）', async () => {

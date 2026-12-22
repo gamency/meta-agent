@@ -76,14 +76,31 @@ export async function createProjectFlow(ctx, input, readers, onState) {
     const stateEnv = await readers.readAsset(ctx, projectPath, 'docs/state.md')
     if (stateEnv.ok) break
     if (Date.now() > deadline) {
-      // 超时转失败态——**不取消会话**（agent 继续跑；state.md 最终出现后可
-      // 手动刷新/重试登记——失败态给「重试检测」按钮）。结构化 sessionId
-      // 供 retryDetection 回传（不重复 create）
-      report('failed', `轮询超时（${timeoutMs / 1000}s）——会话 ${sessionId} 未取消，agent 可能仍在执行；可稍后重试检测`)
+      // **超时 ≠ 失败**（用户反馈实证：agent 实际需 ~10 分钟，300s 窗口不够——
+      // 但项目/会话已创建，不该不显示）。超时仍登记项目（state 标记待续），
+      // 列表能显示；后续 state.md 出现后刷新列表即更新状态。
+      report('detecting', `轮询超时（${timeoutMs / 1000}s）——state.md 未在窗口内出现，但项目/会话已创建，先登记（state 待续）`)
+      // 超时路径复用登记逻辑（state 标记为待续——不阻塞登记）
+      const record = {
+        id: input.projectName ?? input.projectId ?? sessionId,
+        ts: new Date().toISOString(),
+        path: projectPath,
+        name: input.projectName ?? projectPath.split('/').pop(),
+        state_ref: 'docs/state.md',
+        mainSessionId: sessionId,
+      }
+      const registered = await readers.appendRegistry(record)
+      if (!registered.ok) {
+        report('failed', registered.message)
+        return {
+          ok: false, code: registered.code, message: registered.message,
+          data: { sessionId },
+        }
+      }
+      report('success', `项目已登记：${record.name}（state.md 待出现，稍后刷新）`)
       return {
-        ok: false, code: 'read-failed',
-        message: `轮询超时：state.md 未在 ${timeoutMs / 1000}s 内出现`,
-        data: { sessionId },
+        ok: true,
+        data: { sessionId, registered: true, record, stateDetected: false },
       }
     }
     await new Promise((r) => setTimeout(r, pollMs))
@@ -112,7 +129,7 @@ export async function createProjectFlow(ctx, input, readers, onState) {
     }
   }
   report('success', `项目已登记：${record.name}`)
-  return { ok: true, data: { sessionId, registered: true, record } }
+  return { ok: true, data: { sessionId, registered: true, record, stateDetected: true } }
 }
 
 /** 重试检测（超时/登记失败后——state.md 出现后补登记；回传原 sessionId

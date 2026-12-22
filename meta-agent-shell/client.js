@@ -304,7 +304,13 @@ window.__ModuleLoader__.load({
           const payload = r?.value ?? r
           if (payload?.ok) {
             setState('success')
-            setMsg(mode === 'takeover' ? `接手项目已登记：${name}（Intake 待执行）` : `项目已登记：${name}`)
+            // stateDetected:false = 轮询超时但项目已登记（state.md 待出现）——
+            // 列表能显示，稍后刷新即更新状态（超时 ≠ 失败）
+            const stateHint = payload.data?.stateDetected === false
+              ? `（state.md 待出现，稍后刷新）` : ''
+            setMsg(mode === 'takeover'
+              ? `接手项目已登记：${name}（Intake 待执行）${stateHint}`
+              : `项目已登记：${name}${stateHint}`)
             // 交互流 v1 交互 2：新建成功 → 跳主会话 Chat tab（交互 2 完整验收）
             const sid = payload.data?.sessionId
             if (sid) navigateToSession?.(sid)
