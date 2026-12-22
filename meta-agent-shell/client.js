@@ -776,7 +776,10 @@ window.__ModuleLoader__.load({
         }
         // 切片 E：0T 接手详情区（SPEC-02 §十一——intake-report.md
         // 阶段映射表：0-14 | 映射状态 | 质量初评 | 证据 | 裁决）
-        if (details?.intake) {
+        // **step === 0 限制**（截图实锤）：step 2/3/4/7/8/9 无签名节点
+        // 落进此分支会显示 0T 文本——0T 只归 step 0（Fresh 显示「无 0T」，
+        // Takeover 显示映射表）；其他步落到底部占位。
+        if (step === 0 && details?.intake) {
           if (details.intake.exists === false) {
             return h('div', { style: { marginTop: 12, fontSize: 13, color: '#888' } },
               '无 0T 接手记录（Fresh 模式）')
