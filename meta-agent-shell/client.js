@@ -16,6 +16,88 @@ window.__ModuleLoader__.load({
     const React = require('react')
     const h = React.createElement
 
+    // === 设计 token（UI v2.2 §七）——所有 style 只引用这里，不写裸值 ===
+
+    const T = {
+      // 间距：区块 24 / 卡片内 16（§七）
+      space: { xs: 4, sm: 8, md: 12, lg: 16, xl: 24, xxl: 32 },
+      // 圆角：卡片 10（§七）
+      radius: { sm: 4, md: 6, lg: 10, pill: 999 },
+      // 字阶：标题 16/600、节点 14/600、说明 12、数据 12 mono（§七）
+      font: {
+        title:  { fontSize: 16, fontWeight: 600, lineHeight: 1.4 },
+        node:   { fontSize: 14, fontWeight: 600, lineHeight: 1.4 },
+        body:   { fontSize: 13, fontWeight: 400, lineHeight: 1.5 },
+        caption:{ fontSize: 12, fontWeight: 400, lineHeight: 1.4 },
+        data:   { fontSize: 12, fontWeight: 400, lineHeight: 1.4,
+                  fontFamily: 'ui-monospace, SFMono-Regular, Menlo, monospace' },
+      },
+      // 色彩语义（§七 + F-05-09）
+      color: {
+        primary:  'var(--dsw-alias-primary, #247bbf)',
+        primarySoft: 'var(--dsw-alias-primary-soft, #e8f2fb)',
+        success:  'var(--dsw-alias-success, #1a7f4b)',
+        amber:    'var(--dsw-alias-warning, #d9a400)',
+        amberBg:  '#fff7e6',
+        red:      'var(--dsw-alias-danger, #c00)',
+        redBg:    '#fff0f0',
+        blue:     'var(--dsw-alias-info, #247bbf)',
+        muted:    'var(--dsw-alias-text-secondary, #888)',
+        text:     'var(--dsw-alias-text, #1a1a1a)',
+        border:   'var(--dsw-alias-border, #e5e5e5)',
+        surface:  'var(--dsw-alias-surface, #fff)',
+        surfaceSecondary: 'var(--dsw-alias-surface-secondary, #f7f7f7)',
+      },
+    }
+
+    /** 状态色映射（五态 + 门禁三态 + 环境——§七 色彩语义表）。 */
+    const STATE_STYLE = {
+      completed:      { color: T.color.primary, bg: T.color.primarySoft },
+      in_progress:    { color: T.color.primary, bg: T.color.primarySoft },
+      pending:        { color: T.color.amber,   bg: T.color.amberBg },
+      rejected:       { color: T.color.red,     bg: T.color.redBg },
+      failed:         { color: T.color.red,     bg: T.color.redBg },
+      not_started:    { color: T.color.muted,   bg: T.color.surfaceSecondary },
+      not_applicable: { color: '#aaa',          bg: '#fafafa' },
+      environment:    { color: T.color.blue,    bg: T.color.primarySoft },
+      passed:                  { color: T.color.success, bg: '#eaf7f0' },
+      passed_with_reestimate:  { color: T.color.amber,   bg: T.color.amberBg },
+    }
+
+    /** 状态点（§七：完成=品牌实心 / 运行中=呼吸脉冲 / 待确认=琥珀脉冲 / 未开始=灰描边 / 驳回=红）。 */
+    function StatusDot({ state, size = 8 }) {
+      const s = STATE_STYLE[state] ?? STATE_STYLE.not_started
+      const pulse = state === 'pending' || state === 'in_progress'
+      const hollow = state === 'not_started' || state === 'not_applicable'
+      return h('span', { style: {
+        display: 'inline-block', width: size, height: size, borderRadius: '50%',
+        background: hollow ? 'transparent' : s.color,
+        border: hollow ? `1.5px solid ${s.color}` : 'none',
+        marginRight: T.space.xs, flexShrink: 0,
+        animation: pulse ? 'ma-pulse 1.6s ease-in-out infinite' : 'none',
+      }})
+    }
+
+    // 动画 keyframes 注入（查重——只注一次）
+    if (typeof document !== 'undefined' && !document.getElementById('ma-anim')) {
+      const st = document.createElement('style')
+      st.id = 'ma-anim'
+      st.textContent =
+        '@keyframes ma-pulse { 0%,100%{opacity:1} 50%{opacity:.45} }' +
+        '@keyframes ma-skeleton { 0%,100%{opacity:1} 50%{opacity:.4} }'
+      document.head.appendChild(st)
+    }
+
+    /** 骨架屏（§七：加载态=骨架屏，非转圈/文字）。 */
+    function Skeleton({ rows = 4, height = 56 }) {
+      return h('div', { style: { padding: T.space.lg } },
+        Array.from({ length: rows }, (_, i) => h('div', { key: i, style: {
+          height, marginBottom: T.space.md, borderRadius: T.radius.lg,
+          background: T.color.surfaceSecondary,
+          animation: 'ma-skeleton 1.2s ease-in-out infinite',
+        }})))
+    }
+
     // === 正式 M3 组件契约（T1.3 内联）===
 
     /** 中位数（epoch ms；空/全 null → null——不用均值冒充）。 */
@@ -132,30 +214,38 @@ window.__ModuleLoader__.load({
       }, [callHost, envelope?.ok, refreshKey])
       const state = listViewState(envelope)
       if (state === 'loading' || envelope === null) {
-        return h('div', { style: { padding: 24 } }, '加载中…')
+        return h(Skeleton, { rows: 4 })
       }
       if (state === 'error') {
-        return h('div', { style: { padding: 24, textAlign: 'center' } },
-          h('h2', null, listErrorText(envelope.code)),
-          h('p', { style: { fontSize: 13, color: '#888' } },
+        return h('div', { style: { padding: T.space.xxl, textAlign: 'center' } },
+          h('h2', { style: T.font.title }, listErrorText(envelope.code)),
+          h('p', { style: { ...T.font.caption, color: T.color.muted } },
             `${String(envelope.message ?? '').slice(0, 80)}`),
-          h('button', { onClick: () => location.reload(), style: { marginTop: 12 } }, '重试'))
+          h('button', {
+            onClick: () => location.reload(),
+            style: {
+              marginTop: T.space.lg, padding: `${T.space.sm}px ${T.space.lg}px`,
+              borderRadius: T.radius.md, background: T.color.surfaceSecondary,
+              border: `1px solid ${T.color.border}`, cursor: 'pointer', ...T.font.node,
+            },
+          }, '重试'))
       }
       const projects = envelope.data?.projects ?? []
       const stats = statsFromProjects(projects)
       // partial 归因条（顶部——不藏进空态）
       const attribution = state === 'partial' && envelope.missing?.length
         ? h('div', {
-            style: { padding: 8, fontSize: 12, color: '#888', background: '#fffbe6', borderRadius: 4 },
+            // 琥珀稀缺性收口：归因是系统提示，不是等人决策→中性灰
+            style: { padding: T.space.sm, ...T.font.caption, color: T.color.muted, background: T.color.surfaceSecondary, borderRadius: T.radius.sm },
           },
           `部分数据不可用：${envelope.missing.map((m) => m.field ? `${m.code}(${m.field})` : m.code).join('、')}`)
         : null
       if (state === 'empty') {
         return h('div', null,
           [attribution,
-            h('div', { style: { padding: 48, textAlign: 'center' } },
-              h('h2', null, '还没有项目'),
-              h('p', null, '新建第一个项目，开始四阶段流水线。'))])
+            h('div', { style: { padding: T.space.xxl * 2, textAlign: 'center' } },
+              h('h2', { style: T.font.title }, '还没有项目'),
+              h('p', { style: { ...T.font.caption, color: T.color.muted } }, '新建第一个项目，开始四阶段流水线。'))])
       }
       return h('div', null,
         [
@@ -164,47 +254,49 @@ window.__ModuleLoader__.load({
           inbox.length > 0 && h('button', {
             onClick: () => setInboxOpen((v) => !v),
             style: {
-              padding: '4px 10px', fontSize: 12, cursor: 'pointer',
-              background: '#fff7e6', color: '#d9a400',
-              border: '1px solid #d9a400', borderRadius: 4,
+              // 琥珀保留——它是"等人决策"（稀缺性收口）
+              padding: `${T.space.xs}px ${T.space.sm}px`, ...T.font.caption, cursor: 'pointer',
+              background: T.color.amberBg, color: T.color.amber,
+              border: `1px solid ${T.color.amber}`, borderRadius: T.radius.sm,
             },
           }, `待你决策 ${inbox.length} ${inboxOpen ? '▲' : '▼'}`),
-          h('div', { style: { display: 'flex', gap: 16, padding: 8, fontSize: 13, color: '#555' } },
+          h('div', { style: { display: 'flex', gap: T.space.lg, padding: T.space.sm, ...T.font.caption, color: T.color.muted } },
             [
-              h('span', null, `共 ${stats.total}`),
-              h('span', null, `完成 ${stats.completed}`),
-              h('span', null, `运行中 ${stats.running}`),
-              h('span', null, `驳回 ${stats.rejected}`),
+              h('span', { style: T.font.data }, `共 ${stats.total}`),
+              h('span', { style: T.font.data }, `完成 ${stats.completed}`),
+              h('span', { style: T.font.data }, `运行中 ${stats.running}`),
+              h('span', { style: T.font.data }, `驳回 ${stats.rejected}`),
             ]),
           inboxOpen && h('div', {
             style: {
-              margin: '4px 12px', padding: 12, borderRadius: 8,
-              background: '#fffbe6', border: '1px solid #d9a400',
+              // 琥珀保留——"待你决策"是等人决策（稀缺性收口）
+              margin: `${T.space.xs}px ${T.space.md}px`, padding: T.space.md, borderRadius: T.radius.md,
+              background: T.color.amberBg, border: `1px solid ${T.color.amber}`,
             },
           },
-            h('div', { style: { fontWeight: 600, marginBottom: 8 } }, '待你决策（跨项目）'),
+            h('div', { style: { ...T.font.node, marginBottom: T.space.sm } }, '待你决策（跨项目）'),
             inbox.length === 0
-              ? h('div', { style: { fontSize: 13, color: '#888' } }, '暂无待决策项')
+              ? h('div', { style: { ...T.font.body, color: T.color.muted } }, '暂无待决策项')
               : inbox.map(({ project, gate }) =>
               h('div', {
                 key: `${project.id}-${gate.nodeId}`,
                 style: {
                   display: 'flex', justifyContent: 'space-between', alignItems: 'center',
-                  padding: '6px 8px', marginBottom: 4, fontSize: 13,
-                  borderBottom: '1px solid #eee',
+                  padding: `${T.space.xs}px ${T.space.sm}px`, marginBottom: T.space.xs, ...T.font.body,
+                  borderBottom: `1px solid ${T.color.border}`,
                 },
               },
                 h('div', null,
-                  h('strong', null, `${project.name} · ${gate.nodeId} 门禁`),
+                  h('strong', { style: T.font.node }, `${project.name} · ${gate.nodeId} 门禁`),
                   h('span', {
                     style: {
-                      marginLeft: 8, fontSize: 12,
-                      color: gate.status === 'rejected' ? '#c00' : '#d9a400',
+                      marginLeft: T.space.sm, ...T.font.caption,
+                      color: gate.status === 'rejected' ? T.color.red : T.color.amber,
                     },
                   },
                     gate.status === 'rejected' ? '驳回' : '部分通过（待重估）'),
                   (gate.reestimate ?? []).length > 0 && h('div', {
-                    style: { fontSize: 12, color: '#888', marginTop: 2 },
+                    style: { ...T.font.caption, color: T.color.muted, marginTop: T.space.xs },
                   }, `待重估项：${(gate.reestimate ?? []).join('；')}`)),
                 h('button', {
                   onClick: () => onSelect?.({
@@ -227,31 +319,33 @@ window.__ModuleLoader__.load({
               key: c.id,
               onClick: () => onSelect?.({ path: c.path, name: c.name, step: c.badge.step, state: c.badge.state }),
               style: {
-                padding: 12, marginBottom: 8, borderRadius: 8, cursor: 'pointer',
-                border: '1px solid var(--dsw-alias-border, #ddd)',
-                background: 'var(--dsw-alias-surface, #fff)',
+                padding: T.space.lg, marginBottom: T.space.md, borderRadius: T.radius.lg, cursor: 'pointer',
+                border: `1px solid ${T.color.border}`,
+                background: T.color.surface,
               },
             },
-              h('div', { style: { display: 'flex', justifyContent: 'space-between' } },
-                [
-                  h('strong', null, c.name),
-                  h('span', { style: { fontSize: 12, color: '#888' } }, tokenText),
-                ]),
-              h('div', { style: { fontSize: 13, marginTop: 4 } },
-                `步骤 ${c.badge.step ?? '—'} · ${c.badge.nodeTitle} · ${c.badge.state}`),
-              h('div', { style: { marginTop: 8 } },
-                [
-                  h('div', { style: { height: 4, background: '#eee', borderRadius: 2 } },
-                    h('div', {
-                      style: {
-                        width: `${pct}%`, height: '100%',
-                        background: 'var(--dsw-alias-primary, #247bbf)', borderRadius: 2,
-                      },
-                    })),
-                  h('span', { style: { fontSize: 12, color: '#888' } },
+            h('div', { style: { display: 'flex', justifyContent: 'space-between' } },
+              [
+                h('strong', { style: T.font.node }, c.name),
+                h('span', { style: { ...T.font.data, color: T.color.muted } }, tokenText),
+              ]),
+            h('div', { style: { ...T.font.caption, color: T.color.muted, marginTop: T.space.xs, display: 'flex', alignItems: 'center' } },
+              h(StatusDot, { state: c.badge.state }),
+              `步骤 ${c.badge.step ?? '—'} · ${c.badge.nodeTitle} · `,
+              h('span', { style: { color: (STATE_STYLE[c.badge.state] ?? STATE_STYLE.not_started).color } }, c.badge.state)),
+            h('div', { style: { marginTop: 8 } },
+              [
+                h('div', { style: { height: 4, background: T.color.surfaceSecondary, borderRadius: T.radius.sm } },
+                  h('div', {
+                    style: {
+                      width: `${pct}%`, height: '100%',
+                        background: T.color.primary, borderRadius: T.radius.sm,
+                    },
+                  })),
+                  h('span', { style: { ...T.font.data, color: T.color.muted } },
                     `${c.progress.done}/${c.progress.total}`),
                   c.lastDelivered != null
-                    ? h('div', { style: { fontSize: 12, color: '#888', marginTop: 4 } },
+                    ? h('div', { style: { ...T.font.caption, color: T.color.muted, marginTop: T.space.xs } },
                         `最近交付：${c.lastDelivered}`)
                     : null,
               ]),
@@ -327,13 +421,17 @@ window.__ModuleLoader__.load({
           setState('failed'); setMsg(String(err?.message ?? err))
         }
       }
-      const inputStyle = { width: '100%', padding: 8, border: '1px solid #ccc', borderRadius: 4 }
-      const labelStyle = { display: 'block', marginBottom: 4, fontWeight: 600 }
-      const hintStyle = { fontSize: 12, color: '#888', marginTop: 4 }
-      return h('form', { onSubmit: submit, style: { padding: 16, maxWidth: 720 } },
+      const inputStyle = {
+        width: '100%', padding: T.space.sm,
+        border: `1px solid ${T.color.border}`, borderRadius: T.radius.md,
+        fontSize: 13, color: T.color.text, background: T.color.surface,
+      }
+      const labelStyle = { ...T.font.node, display: 'block', marginBottom: T.space.xs }
+      const hintStyle = { ...T.font.caption, color: T.color.muted, marginTop: T.space.xs }
+      return h('form', { onSubmit: submit, style: { padding: T.space.lg, maxWidth: 720 } },
         // 1. 入口二选一（顶部）
-        h('div', { style: { marginBottom: 16 } },
-          h('label', { style: { display: 'block', marginBottom: 8, fontWeight: 600 } }, '入口选择'),
+        h('div', { style: { marginBottom: T.space.lg } },
+          h('label', { style: { ...T.font.node, display: 'block', marginBottom: T.space.sm } }, '入口选择'),
           h('label', { style: { marginRight: 24 } }, [
             h('input', {
               type: 'radio', name: 'mode', value: 'fresh',
@@ -349,7 +447,7 @@ window.__ModuleLoader__.load({
             '  接手项目（Intake）——已有文档/代码，需要摄入与补全',
           ])),
         // 2. 接手项目时的文档位置（仅 takeover 显示）
-        mode === 'takeover' && h('div', { style: { marginBottom: 16 } },
+        mode === 'takeover' && h('div', { style: { marginBottom: T.space.lg } },
           h('label', { style: labelStyle }, '项目文档位置 *'),
           h('input', {
             name: 'docPath', placeholder: '目录路径或文件路径（如 /path/to/docs）',
@@ -358,23 +456,23 @@ window.__ModuleLoader__.load({
           h('div', { style: hintStyle },
             '支持目录和多个文件路径；填目录时 Intake 自动扫描。若目录已含 docs/state.md，会提示可直接断点续跑。')),
         // 3. 共用字段
-        h('div', { style: { marginBottom: 16 } },
+        h('div', { style: { marginBottom: T.space.lg } },
           h('label', { style: labelStyle }, '项目名称 *'),
           h('input', { name: 'name', placeholder: '如 meter-app', style: inputStyle, required: true }),
           h('div', { style: hintStyle }, '校验：非空、不含 /')),
-        h('div', { style: { marginBottom: 16 } },
+        h('div', { style: { marginBottom: T.space.lg } },
           h('label', { style: labelStyle }, '一句话描述'),
           h('textarea', {
             name: 'description', rows: 2,
             placeholder: '一句话描述项目（步骤 1 初始种子）', style: inputStyle,
           })),
-        h('div', { style: { marginBottom: 16 } },
+        h('div', { style: { marginBottom: T.space.lg } },
           h('label', { style: labelStyle }, '项目路径/目录 *'),
           h('input', { name: 'cwd', placeholder: '如 /w/meter-app', style: inputStyle, required: true })),
-        h('div', { style: { marginBottom: 16, display: 'flex', gap: 24 } },
+        h('div', { style: { marginBottom: T.space.lg, display: 'flex', gap: T.space.xl } },
           h('div', null,
             h('label', { style: labelStyle }, '交付类型'),
-            h('select', { name: 'delivery', defaultValue: 'web', style: { padding: 8 } }, [
+            h('select', { name: 'delivery', defaultValue: 'web', style: { padding: T.space.sm } }, [
               h('option', { value: 'backend' }, '纯后端'),
               h('option', { value: 'web' }, 'Web'),
               h('option', { value: 'app' }, 'App'),
@@ -382,7 +480,7 @@ window.__ModuleLoader__.load({
             ])),
           h('div', null,
             h('label', { style: labelStyle }, '复杂度档位'),
-            h('select', { name: 'complexity', defaultValue: 'standard', style: { padding: 8 } }, [
+            h('select', { name: 'complexity', defaultValue: 'standard', style: { padding: T.space.sm } }, [
               h('option', { value: 'light' }, '轻量'),
               h('option', { value: 'standard' }, '标准（推荐）'),
               h('option', { value: 'full' }, '完整'),
@@ -396,25 +494,25 @@ window.__ModuleLoader__.load({
               ` ${k}`,
             ]))),
         // 5. 按钮
-        h('div', { style: { display: 'flex', gap: 12, marginTop: 24 } },
+        h('div', { style: { display: 'flex', gap: T.space.md, marginTop: T.space.xl } },
           h('button', {
             type: 'submit', disabled: state === 'creating',
             style: {
-              padding: '10px 24px', borderRadius: 8, cursor: 'pointer',
-              background: 'var(--dsw-alias-primary, #247bbf)', color: '#fff',
-              border: 'none', fontWeight: 600,
+              padding: `${T.space.sm}px ${T.space.lg}px`, borderRadius: T.radius.md, cursor: 'pointer',
+              background: T.color.primary, color: '#fff',
+              border: 'none', ...T.font.node,
             },
           }, state === 'creating' ? '创建中…' : 'Generate（新建）'),
           h('button', {
             type: 'button', onClick: () => onCancel?.(),
             style: {
-              padding: '10px 24px', borderRadius: 8, cursor: 'pointer',
-              background: '#eee', border: '1px solid #ccc',
+              padding: `${T.space.sm}px ${T.space.lg}px`, borderRadius: T.radius.md, cursor: 'pointer',
+              background: T.color.surfaceSecondary, border: `1px solid ${T.color.border}`,
             },
           }, '取消')),
         // 状态提示
-        state === 'success' && h('div', { style: { color: '#2a7', marginTop: 8 } }, msg),
-        state === 'failed' && h('div', { style: { color: '#c00', marginTop: 8 } }, msg))
+        state === 'success' && h('div', { style: { color: T.color.success, marginTop: T.space.sm, ...T.font.caption } }, msg),
+        state === 'failed' && h('div', { style: { color: T.color.red, marginTop: T.space.sm, ...T.font.caption } }, msg))
     }
 
     // === 正式 M4 概览组件契约（T1.4 内联——切片 B：点卡进概览）===
@@ -488,30 +586,37 @@ window.__ModuleLoader__.load({
       const [gateMsg, setGateMsg] = React.useState(null)
       // 面包屑：← 项目列表
       const breadcrumb = h('div', {
-        style: { fontSize: 13, color: 'var(--dsw-alias-text-secondary, #888)', padding: '8px 12px' },
+        style: { ...T.font.caption, color: T.color.muted, padding: `${T.space.sm}px ${T.space.md}px` },
       },
         h('span', { onClick: onBack, style: { cursor: 'pointer' } }, '← 项目列表'),
         h('span', null, ' / '),
-        h('strong', null, project.name))
+        h('strong', { style: T.font.node }, project.name))
       // R3 退路视图：页面标题 `Meta-Agent · <项目名>` + 提示条（说明可从会话页 tab 查看——
       // 理想路径实现后提示条可删/隐藏）
       const fallbackTitle = h('h2', {
-        style: { margin: 0, fontSize: 18, padding: '8px 16px', borderBottom: '1px solid #eee' },
+        style: { margin: 0, ...T.font.title, padding: `${T.space.md}px ${T.space.lg}px`, borderBottom: `1px solid ${T.color.border}` },
       }, `Meta-Agent · ${project.name}`)
       const fallbackHint = h('div', {
         style: {
-          padding: 8, fontSize: 12, color: '#888',
-          background: '#f5f5f5', borderRadius: 4, margin: '8px 12px',
+          padding: T.space.sm, ...T.font.caption, color: T.color.muted,
+          background: T.color.surfaceSecondary, borderRadius: T.radius.sm, margin: `${T.space.sm}px ${T.space.md}px`,
         },
       }, `项目概览（插件内视图——也可从会话页的「${project.name} Overview」tab 查看）`)
       if (state === 'loading' || envelope === null) {
-        return h('div', null, [fallbackTitle, fallbackHint, breadcrumb, h('div', { style: { padding: 24 } }, '加载中…')])
+        return h('div', null, [fallbackTitle, fallbackHint, breadcrumb, h(Skeleton, { rows: 4 })])
       }
       if (state === 'error') {
         return h('div', null, [fallbackTitle, fallbackHint, breadcrumb,
-          h('div', { style: { padding: 48, textAlign: 'center' } },
-            h('h2', null, `概览加载失败（${envelope.code}）`),
-            h('button', { onClick: onBack, style: { marginTop: 12 } }, '← 返回项目列表'))])
+          h('div', { style: { padding: T.space.xxl, textAlign: 'center' } },
+            h('h2', { style: T.font.title }, `概览加载失败（${envelope.code}）`),
+            h('button', {
+              onClick: onBack,
+              style: {
+                marginTop: T.space.lg, padding: `${T.space.sm}px ${T.space.lg}px`,
+                borderRadius: T.radius.md, background: T.color.surfaceSecondary,
+                border: `1px solid ${T.color.border}`, cursor: 'pointer', ...T.font.node,
+              },
+            }, '← 返回项目列表'))])
       }
       const data = envelope.data
       const hero = heroFrom(data)
@@ -519,28 +624,31 @@ window.__ModuleLoader__.load({
       const nodes = data?.nodes ?? []
       const attribution = state === 'partial' && envelope.missing?.length
         ? h('div', {
-            style: { padding: 8, fontSize: 12, color: '#888', background: '#fffbe6', borderRadius: 4, margin: '8px 12px' },
+            // 琥珀稀缺性收口：归因是系统提示，不是等人决策→中性灰
+            style: { padding: T.space.sm, ...T.font.caption, color: T.color.muted, background: T.color.surfaceSecondary, borderRadius: T.radius.sm, margin: `${T.space.sm}px ${T.space.md}px` },
           },
           `部分数据不可用：${envelope.missing.map((m) => m.field ? `${m.code}(${m.field})` : m.code).join('、')}`)
         : null
       // HERO 卡
       const heroCard = hero && h('div', {
         style: {
-          padding: 16, margin: '8px 12px', borderRadius: 12,
-          background: 'var(--dsw-alias-surface-secondary, #f5f5f5)',
+          padding: T.space.lg, margin: `${T.space.sm}px ${T.space.md}px`, borderRadius: T.radius.lg,
+          background: T.color.surfaceSecondary,
         },
       },
         h('div', { style: { display: 'flex', justifyContent: 'space-between' } },
           h('div', null,
-            h('div', { style: { fontSize: 13, color: '#888' } }, hero.groupTitle ?? '—'),
-            h('div', { style: { fontSize: 18, fontWeight: 600 } },
-              `步骤 ${hero.nodeStep ?? '—'} · ${hero.nodeTitle} · ${hero.state}`),
+            h('div', { style: { ...T.font.caption, color: T.color.muted } }, hero.groupTitle ?? '—'),
+            h('div', { style: { ...T.font.title, display: 'flex', alignItems: 'center' } },
+              h(StatusDot, { state: hero.state }),
+              `步骤 ${hero.nodeStep ?? '—'} · ${hero.nodeTitle} · `,
+              h('span', { style: { color: (STATE_STYLE[hero.state] ?? STATE_STYLE.not_started).color } }, hero.state)),
             hero.methodologyVersion
-              ? h('div', { style: { fontSize: 12, color: '#888', marginTop: 4 } },
+              ? h('div', { style: { ...T.font.caption, color: T.color.muted, marginTop: T.space.xs } },
                   `方法论 ${hero.methodologyVersion}`)
               : null,
             hero.createdAt
-              ? h('div', { style: { fontSize: 12, color: '#888' } }, `创建于 ${hero.createdAt}`)
+              ? h('div', { style: { ...T.font.caption, color: T.color.muted } }, `创建于 ${hero.createdAt}`)
               : null),
           h('button', {
             onClick: () => {
@@ -567,11 +675,11 @@ window.__ModuleLoader__.load({
                 })
                 .catch((e) => { setOpenState('未找到'); setOpenMsg(String(e?.message ?? e)) })
             },
-            disabled: openState === '查找中',
-            style: {
-              padding: '8px 16px', borderRadius: 8, cursor: 'pointer',
-              background: 'var(--dsw-alias-primary, #247bbf)', color: '#fff', border: 'none',
-            },
+              disabled: openState === '查找中',
+              style: {
+                padding: `${T.space.sm}px ${T.space.lg}px`, borderRadius: T.radius.md, cursor: 'pointer',
+                background: T.color.primary, color: '#fff', border: 'none', ...T.font.node,
+              },
           }, '打开主会话→'),
           openState && h('div', { style: { fontSize: 12, marginTop: 8,
             color: openState === '未找到' ? '#c00' : '#2a7' } }, openMsg)))
@@ -585,32 +693,39 @@ window.__ModuleLoader__.load({
         return h('div', {
           key: g.id,
           style: {
-            margin: '4px 12px', padding: '8px 12px', borderRadius: 8, cursor: 'pointer',
-            border: '1px solid var(--dsw-alias-border, #ddd)',
-            background: expanded ? 'var(--dsw-alias-surface-secondary, #f5f5f5)' : 'var(--dsw-alias-surface, #fff)',
+            margin: `${T.space.xs}px ${T.space.md}px`, padding: `${T.space.sm}px ${T.space.md}px`, borderRadius: T.radius.md, cursor: 'pointer',
+            border: `1px solid ${T.color.border}`,
+            background: expanded ? T.color.surfaceSecondary : T.color.surface,
           },
         },
-          h('div', { style: { display: 'flex', justifyContent: 'space-between' } },
-            h('strong', null, g.title),
-            h('span', { style: { fontSize: 12, color: '#888' } }, g.state)),
-          pct != null && h('div', { style: { height: 4, background: '#eee', borderRadius: 2, marginTop: 6 } },
+          h('div', { style: { display: 'flex', justifyContent: 'space-between', alignItems: 'center' } },
+            h('strong', { style: T.font.node }, g.title),
+            h('span', { style: { ...T.font.caption, color: T.color.muted, display: 'flex', alignItems: 'center' } },
+              h(StatusDot, { state: g.state }), g.state)),
+          pct != null && h('div', { style: { height: 4, background: T.color.surfaceSecondary, borderRadius: T.radius.sm, marginTop: T.space.sm } },
             h('div', {
               style: {
                 width: `${pct}%`, height: '100%',
-                background: 'var(--dsw-alias-primary, #247bbf)', borderRadius: 2,
+                background: T.color.primary, borderRadius: T.radius.sm,
               },
             })),
-          expanded && h('div', { style: { marginTop: 8 } },
+          expanded && h('div', { style: { marginTop: T.space.sm } },
             ownNodes.map((n) => h('div', {
               key: n.step,
               style: {
-                padding: '6px 10px', margin: '2px 0', fontSize: 13,
+                padding: `${T.space.xs}px ${T.space.sm}px`, margin: `${T.space.xs}px 0`, ...T.font.body,
+                display: 'flex', alignItems: 'center',
                 borderLeft: n.step === hero?.nodeStep
-                  ? '3px solid var(--dsw-alias-primary, #247bbf)'
+                  ? `3px solid ${T.color.primary}`
                   : '3px solid transparent',
               },
             },
-              `步骤 ${n.step} · ${n.title} · ${n.fiveState}${n.notApplicableReason ? `（${n.notApplicableReason}）` : ''}`))))
+              h(StatusDot, { state: n.fiveState }),
+              `步骤 ${n.step} · ${n.title} · `,
+              h('span', { style: { color: (STATE_STYLE[n.fiveState] ?? STATE_STYLE.not_started).color } }, n.fiveState),
+              n.notApplicableReason
+                ? h('span', { style: { color: T.color.muted, marginLeft: T.space.xs } }, `（${n.notApplicableReason}）`)
+                : null))))
       })
       // === 切片 C：详情区三个签名组件（DetailRouter 契约内联——按当前步路由）===
 
@@ -716,19 +831,19 @@ window.__ModuleLoader__.load({
           }
           const grid = parsePrdGrid(details.prd.text)
           if (!grid) return h('div', { style: amberStyle }, 'PRD 解析失败（畸形内容）')
-          return h('div', { style: { display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 8 } },
+          return h('div', { style: { display: 'grid', gridTemplateColumns: '1fr 1fr', gap: T.space.sm } },
             grid.map((cell) => h('div', {
               key: cell.key,
               style: {
-                padding: 8, borderRadius:  6, fontSize: 13,
-                border: cell.content ? '1px solid #ddd' : '1px dashed #d9a400',
-                background: cell.content ? '#fff' : '#fff7e6',
+                padding: T.space.sm, borderRadius: T.radius.md, ...T.font.caption,
+                border: cell.content ? `1px solid ${T.color.border}` : `1px dashed ${T.color.amber}`,
+                background: cell.content ? T.color.surface : T.color.amberBg,
               },
             },
-              h('div', { style: { fontWeight: 600 } }, cell.label),
+              h('div', { style: T.font.node }, cell.label),
               cell.content
                 ? h('div', null, cell.content)
-                : h('div', { style: { color: '#d9a400', fontSize: 12 } }, '未生成'))))
+                : h('div', { style: { color: T.color.amber, ...T.font.caption } }, '未生成'))))
         }
         if (step === 5 && details?.tactical) {
           const contexts = details.tactical.contexts ?? []
@@ -744,14 +859,14 @@ window.__ModuleLoader__.load({
               const pieces = parseTactical(c.text)
               if (!pieces) return null
               const done = pieces.filter((p) => p.present).length
-              return h('div', { key: c.name, style: { marginBottom: 12 } },
-                h('div', { style: { fontWeight: 600, marginBottom: 4 } }, `${c.name}（${done}/6）`),
-                h('div', { style: { display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 6 } },
+              return h('div', { key: c.name, style: { marginBottom: T.space.lg } },
+                h('div', { style: { ...T.font.node, marginBottom: T.space.xs } }, `${c.name}（${done}/6）`),
+                h('div', { style: { display: 'grid', gridTemplateColumns: '1fr 1fr', gap: T.space.sm } },
                   pieces.map((p) => h('div', {
                     style: {
-                      padding: 6, borderRadius: 6, fontSize: 12,
-                      border: p.present ? '1px solid #ddd' : '1px dashed #d9a400',
-                      background: p.present ? '#fff' : '#fff7e6',
+                      padding: T.space.sm, borderRadius: T.radius.md, ...T.font.caption,
+                      border: p.present ? `1px solid ${T.color.border}` : `1px dashed ${T.color.amber}`,
+                      background: p.present ? T.color.surface : T.color.amberBg,
                     },
                   }, `${p.piece} ${p.present ? '✓' : '◆未生成'}`))))
             }))
@@ -765,18 +880,18 @@ window.__ModuleLoader__.load({
           if (!items) return h('div', { style: amberStyle }, 'hygiene 报告解析失败（畸形内容）')
           return h('div', null,
             items.map((it, i) => {
-              const color = it.status === 'fail' ? '#c00'
-                : it.status === 'partial' ? '#d9a400'
-                : it.status === 'pass' ? '#2a7' : '#333'
+              const color = it.status === 'fail' ? T.color.red
+                : it.status === 'partial' ? T.color.amber
+                : it.status === 'pass' ? T.color.success : T.color.text
               return h('div', {
                 key: it.item,
                 style: {
-                  display: 'flex', justifyContent: 'space-between', padding: '6px 8px',
-                  fontSize: 13, borderBottom: '1px solid #eee', color,
+                  display: 'flex', justifyContent: 'space-between', padding: `${T.space.xs}px ${T.space.sm}px`,
+                  ...T.font.body, borderBottom: `1px solid ${T.color.border}`, color,
                 },
               },
-                h('span', null, `${i + 1}. ${it.item}`),
-                h('span', { style: { fontSize: 12 } },
+                h('span', { style: T.font.body }, `${i + 1}. ${it.item}`),
+                h('span', { style: T.font.caption },
                   it.status === 'not-generated' ? '未生成'
                     : it.status === 'fail' ? '阻断'
                     : it.status === 'partial' ? '部分'
@@ -790,7 +905,7 @@ window.__ModuleLoader__.load({
         // Takeover 显示映射表）；其他步落到底部占位。
         if (step === 0 && details?.intake) {
           if (details.intake.exists === false) {
-            return h('div', { style: { marginTop: 12, fontSize: 13, color: '#888' } },
+            return h('div', { style: { marginTop: T.space.md, ...T.font.body, color: T.color.muted } },
               '无 0T 接手记录（Fresh 模式）')
           }
           const intake = parseIntake(details.intake.text)
@@ -798,14 +913,14 @@ window.__ModuleLoader__.load({
             return h('div', { style: amberStyle }, '0T 接手映射表解析失败（畸形内容）')
           }
           const s = intake.stats
-          const statColor = (n, key) => n > 0 ? '#333' : '#999'
-          // 映射状态中文映射 + 颜色
-          const STATUS_COLOR = { 可信: '#2a7', 部分: '#d9a400', 缺失: '#c00', 存疑: '#888' }
-          return h('div', { style: { marginTop: 12 } },
+          const statColor = (n) => n > 0 ? T.color.text : T.color.muted
+          // 映射状态中文映射 + token 色（可信=绿/部分=琥珀/缺失=红/存疑=灰）
+          const STATUS_COLOR = { 可信: T.color.success, 部分: T.color.amber, 缺失: T.color.red, 存疑: T.color.muted }
+          return h('div', { style: { marginTop: T.space.md } },
             // 统计条
             h('div', { style: {
-              display: 'flex', gap: 16, padding: '6px 8px', fontSize: 13,
-              background: '#f5f5f5', borderRadius: 6, marginBottom: 8,
+              display: 'flex', gap: T.space.lg, padding: `${T.space.xs}px ${T.space.sm}px`, ...T.font.body,
+              background: T.color.surfaceSecondary, borderRadius: T.radius.md, marginBottom: T.space.sm,
             } },
             ['可信', '部分', '缺失', '存疑'].map((label, i) => {
               const key = ['trusted', 'partial', 'missing', 'uncertain'][i]
@@ -820,17 +935,17 @@ window.__ModuleLoader__.load({
               key: row.step,
               style: {
                 display: 'flex', justifyContent: 'space-between', alignItems: 'center',
-                padding: '6px 8px', fontSize: 13,
-                borderBottom: '1px solid #eee',
+                padding: `${T.space.xs}px ${T.space.sm}px`, ...T.font.body,
+                borderBottom: `1px solid ${T.color.border}`,
               },
             },
-            h('div', { style: { display: 'flex', gap: 16, alignItems: 'center' } },
-              h('strong', null, `步骤 ${row.step}`),
-              h('span', { style: { color: STATUS_COLOR[row.status] || '#333' } }, row.status),
+            h('div', { style: { display: 'flex', gap: T.space.lg, alignItems: 'center' } },
+              h('strong', { style: T.font.node }, `步骤 ${row.step}`),
+              h('span', { style: { color: STATUS_COLOR[row.status] || T.color.text } }, row.status),
             ),
-            h('div', { style: { color: '#888', fontSize: 12 } }, row.quality || '—'),
-            h('div', { style: { color: '#888', fontSize: 12 } }, row.evidence || '—'),
-            row.verdict ? h('div', { style: { color: '#d9a400', fontSize: 12 } }, row.verdict) : null,
+            h('div', { style: { color: T.color.muted, ...T.font.caption } }, row.quality || '—'),
+            h('div', { style: { color: T.color.muted, ...T.font.caption } }, row.evidence || '—'),
+            row.verdict ? h('div', { style: { color: T.color.amber, ...T.font.caption } }, row.verdict) : null,
             )
           ))
         }
@@ -855,7 +970,7 @@ window.__ModuleLoader__.load({
             return null
           })()
           if (agentForStep) {
-            return h('div', { style: { marginTop: 12 } },
+            return h('div', { style: { marginTop: T.space.md } },
               agentForStep.map((agent) =>
               h('button', {
                 key: agent,
@@ -865,34 +980,34 @@ window.__ModuleLoader__.load({
                 onClick: () => onEnterNodeDialog?.(agent, step),
                 title: `subagent「${agent}」的对话页在主会话页 subagent 列表（节点 ${step}）`,
                 style: {
-                  marginRight: 8, padding: '6px 12px', borderRadius: 6, cursor: 'pointer',
-                  background: '#eee', border: '1px solid #ccc', fontSize: 13,
+                  marginRight: T.space.sm, padding: `${T.space.sm}px ${T.space.md}px`, borderRadius: T.radius.md, cursor: 'pointer',
+                  background: T.color.surfaceSecondary, border: `1px solid ${T.color.border}`, ...T.font.body,
                 },
               }, `进入节点对话（${agent}）`)))
           }
           if ([12, 13, 14].includes(step)) {
-            return h('div', { style: { marginTop: 12, fontSize: 13, color: '#888' } },
+            return h('div', { style: { marginTop: T.space.md, ...T.font.body, color: T.color.muted } },
               '无 subagent——主会话执行（构建部署/交付验收/反馈回流）')
           }
           if (runsText && runsText.trim()) {
-            return h('div', { style: { marginTop: 12, fontSize: 13, color: '#888' } },
+            return h('div', { style: { marginTop: T.space.md, ...T.font.body, color: T.color.muted } },
               `步骤 ${step} 尚无 runs 记录（过程线未跑）`)
           }
         }
-        return h('div', { style: { color: '#888', padding: 12 } },
+        return h('div', { style: { color: T.color.muted, padding: T.space.md, ...T.font.body } },
           `步骤 ${step} 的详情组件未接线（第二批：其他步骤详情块）`)
       }
 
-      const amberStyle = { padding: 12, color: '#d9a400', background: '#fff7e6', borderRadius: 6, fontSize: 13 }
+      const amberStyle = { padding: T.space.md, color: T.color.amber, background: T.color.amberBg, borderRadius: T.radius.md, ...T.font.caption }
 
       // 详情区容器（切片 C：DetailRouter 按当前步路由——PRD/战术/hygiene）
       const detailArea = h('div', {
         style: {
-          margin: '8px 12px', padding: 16, borderRadius: 12,
-          border: '1px solid var(--dsw-alias-border, #ddd)',
+          margin: `${T.space.sm}px ${T.space.md}px`, padding: T.space.lg, borderRadius: T.radius.lg,
+          border: `1px solid ${T.color.border}`,
         },
       },
-        h('div', { style: { fontSize: 16, fontWeight: 600 } }, `步骤 ${hero?.nodeStep ?? '—'} · ${hero?.nodeTitle ?? '—'} · ${hero?.state ?? 'empty'}`),
+        h('div', { style: T.font.title }, `步骤 ${hero?.nodeStep ?? '—'} · ${hero?.nodeTitle ?? '—'} · ${hero?.state ?? 'empty'}`),
         // onEnterNodeDialog：进入节点对话按钮回调——跳主会话 + 提示 subagent 位置
         // （navigateToSession 需要 sessionId——存储 openMainSession 返回的）
         h(DetailRouter, {
@@ -929,34 +1044,33 @@ window.__ModuleLoader__.load({
       // 门禁块（切片 D：T3.2 门禁回显——三态染色 + 待重估项 + 发起裁决会话；
       // 外壳不写 verdict——「发起裁决会话」跳 DSH 原生会话）
       const currentGate = gates?.find((g) => String(g.nodeId) === String(hero?.nodeStep ?? '')) ?? gates?.[0]
-      const gateColor = currentGate?.status === 'passed' ? '#2a7'
-        : currentGate?.status === 'passed_with_reestimate' ? '#d9a400'
-        : currentGate?.status === 'rejected' ? '#c00' : '#333'
+      // 门禁三态色（F-05-09）：passed=绿 / passed_with_reestimate=琥珀 / rejected=红
+      const gateColor = (STATE_STYLE[currentGate?.status] ?? { color: T.color.text }).color
       const gateBlock = gates?.length
         ? h('div', {
             style: {
-              margin: '8px 12px', padding: 16, borderRadius: 12,
-              border: '1px solid var(--dsw-alias-border, #ddd)',
+              margin: `${T.space.sm}px ${T.space.md}px`, padding: T.space.lg, borderRadius: T.radius.lg,
+              border: `1px solid ${T.color.border}`,
             },
           },
-            h('div', { style: { fontSize: 16, fontWeight: 600, marginBottom: 8 } }, '门禁'),
+            h('div', { style: { ...T.font.title, marginBottom: T.space.sm } }, '门禁'),
             h('div', {
               style: {
-                display: 'flex', justifyContent: 'space-between', padding: '6px 8px',
-                fontSize: 13, color: gateColor,
+                display: 'flex', justifyContent: 'space-between', padding: `${T.space.xs}px ${T.space.sm}px`,
+                ...T.font.body, color: gateColor,
               },
             },
-              h('span', null, `${currentGate?.nodeId ?? '—'} 门禁`),
-              h('span', { style: { fontSize: 12 } },
+              h('span', { style: T.font.node }, `${currentGate?.nodeId ?? '—'} 门禁`),
+              h('span', { style: T.font.caption },
                 currentGate?.status === 'passed' ? '通过'
                   : currentGate?.status === 'passed_with_reestimate' ? '部分通过（待重估）'
                   : currentGate?.status === 'rejected' ? '驳回'
                   : currentGate?.status ?? 'unknown')),
             (currentGate?.reestimate ?? []).length > 0 && h('div', {
-              style: { fontSize: 12, color: '#d9a400', marginTop: 8 },
+              style: { ...T.font.caption, color: T.color.amber, marginTop: T.space.sm },
             },
               `待重估项：${currentGate.reestimate.join('；')}`),
-            h('button', {
+          h('button', {
               onClick: () => {
                 // 发起裁决会话（PRD §7.4——外壳只回显、只发起；裁决在会话内
                 // ask_user_question——同一 openNodeSession 通道，nodeId 指向当前步；
@@ -981,10 +1095,10 @@ window.__ModuleLoader__.load({
               },
               disabled: gateState === '准备中',
               style: {
-                marginTop: 12, padding: '8px 16px', borderRadius: 8, cursor: 'pointer',
-                background: 'var(--dsw-alias-primary, #247bbf)', color: '#fff', border: 'none',
+                marginTop: T.space.lg, padding: `${T.space.sm}px ${T.space.lg}px`, borderRadius: T.radius.md, cursor: 'pointer',
+                background: T.color.primary, color: '#fff', border: 'none', ...T.font.node,
               },
-            }, '发起裁决→'))
+          }, '发起裁决→'))
         : null
 
       return h('div', null,
@@ -993,7 +1107,7 @@ window.__ModuleLoader__.load({
             style: { padding: 8, fontSize: 12, color: '#c00', background: '#fff0f0', borderRadius: 4, margin: '8px 12px' },
           }, `门禁读取失败：${String(gatesError).slice(0, 100)}`),
           heroCard,
-          h('div', { style: { fontSize: 13, color: '#888', padding: '4px 12px' } }, '流程条（两级，5 组）'),
+          h('div', { style: { ...T.font.caption, color: T.color.muted, padding: `${T.space.xs}px ${T.space.md}px` } }, '流程条（两级，5 组）'),
           groupBars, detailArea, gateBlock])
     }
 
@@ -1021,15 +1135,15 @@ window.__ModuleLoader__.load({
           h('div', {
             style: {
               display: 'flex', justifyContent: 'space-between', alignItems: 'center',
-              padding: '12px 16px', borderBottom: '1px solid #eee',
+              padding: `${T.space.md}px ${T.space.lg}px`, borderBottom: `1px solid ${T.color.border}`,
             },
           },
-          h('h2', { style: { margin: 0, fontSize: 18 } }, 'Meta-Agent'),
+          h('h2', { style: { margin: 0, ...T.font.title } }, 'Meta-Agent'),
           h('button', {
             onClick: () => setView({ mode: 'list', project: null }),
             style: {
-              padding: '8px 16px', borderRadius: 8, cursor: 'pointer',
-              background: '#eee', border: '1px solid #ccc',
+              padding: `${T.space.sm}px ${T.space.lg}px`, borderRadius: T.radius.md, cursor: 'pointer',
+              background: T.color.surfaceSecondary, border: `1px solid ${T.color.border}`,
             },
           }, '← 返回项目列表')),
           h(CreateProjectForm, {
@@ -1049,16 +1163,16 @@ window.__ModuleLoader__.load({
         h('div', {
           style: {
             display: 'flex', justifyContent: 'space-between', alignItems: 'center',
-            padding: '12px 16px', borderBottom: '1px solid #eee',
+            padding: `${T.space.md}px ${T.space.lg}px`, borderBottom: `1px solid ${T.color.border}`,
           },
         },
-          h('h2', { style: { margin: 0, fontSize: 18 } }, 'Meta-Agent'),
+          h('h2', { style: { margin: 0, ...T.font.title } }, 'Meta-Agent'),
           h('button', {
             onClick: () => setView({ mode: 'create', project: null }),
             style: {
-              padding: '8px 16px', borderRadius: 8, cursor: 'pointer',
-              background: 'var(--dsw-alias-primary, #247bbf)', color: '#fff',
-              border: 'none', fontSize: 14, fontWeight: 600,
+              padding: `${T.space.sm}px ${T.space.lg}px`, borderRadius: T.radius.md, cursor: 'pointer',
+              background: T.color.primary, color: '#fff',
+              border: 'none', ...T.font.node,
             },
           }, '+ 新建项目')),
         // 项目卡列表（默认视图——无表单）
