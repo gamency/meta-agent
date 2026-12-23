@@ -217,7 +217,9 @@ window.__ModuleLoader__.load({
                     border: 'none', fontSize: 12,
                   },
                 }, '去处理')))),
-          projects.map((p) => {
+          // 滚动容器：项目多时超出视口可滚动（用户反馈 game7 因无滚动条看不到）
+          h('div', { style: { maxHeight: '60vh', overflowY: 'auto' } },
+            projects.map((p) => {
             const c = cardFromProject(p)
             const tokenText = c.token === null ? '—' : String(c.token)
             const pct = c.progress.total > 0 ? Math.round((c.progress.done / c.progress.total) * 100) : 0
@@ -252,9 +254,10 @@ window.__ModuleLoader__.load({
                     ? h('div', { style: { fontSize: 12, color: '#888', marginTop: 4 } },
                         `最近交付：${c.lastDelivered}`)
                     : null,
-                ]),
+              ]),
             )
-          }),
+            })
+          ),
         ])
     }
 
@@ -896,8 +899,31 @@ window.__ModuleLoader__.load({
           step: hero?.nodeStep,
           details: data?.details ?? {},
           onEnterNodeDialog: (agent, nodeStep) => {
-            if (mainSessionId) navigateToSession?.(mainSessionId)
-            setOpenState('已跳转'); setOpenMsg(`subagent「${agent}」的对话页在主会话页 subagent 列表（节点 ${nodeStep}）`)
+            // mainSessionId 依赖顺序（团队评审 #3）：用户直接点「进入节点对话」
+            // （runs 按钮）时 mainSessionId 是 null——先调 openMainSession 拿
+            // sessionId 再跳，不依赖「先点打开主会话」。
+            const doNavigate = (sid) => {
+              if (sid) navigateToSession?.(sid)
+              setOpenState('已跳转')
+              setOpenMsg(`subagent「${agent}」的对话页在主会话页 subagent 列表（节点 ${nodeStep}）`)
+            }
+            if (mainSessionId) {
+              doNavigate(mainSessionId)
+            } else {
+              // 没 mainSessionId——先调 openMainSession 拿 sessionId
+              setOpenState('查找中'); setOpenMsg(null)
+              callHost('openMainSession', { projectPath: project.path })
+                .then((r) => {
+                  const payload = r?.value ?? r
+                  if (payload?.ok) {
+                    setMainSessionId(payload.data.sessionId)
+                    doNavigate(payload.data.sessionId)
+                  } else {
+                    setOpenState('未找到'); setOpenMsg(payload?.message ?? '主会话未找到，请先点「打开主会话」')
+                  }
+                })
+                .catch((e) => { setOpenState('未找到'); setOpenMsg(String(e?.message ?? e)) })
+            }
           },
         }))
       // 门禁块（切片 D：T3.2 门禁回显——三态染色 + 待重估项 + 发起裁决会话；
