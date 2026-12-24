@@ -232,13 +232,17 @@ window.__ModuleLoader__.load({
       }
       const projects = envelope.data?.projects ?? []
       const stats = statsFromProjects(projects)
-      // partial 归因条（顶部——不藏进空态）
-      const attribution = state === 'partial' && envelope.missing?.length
+      // W3 同口径收口（3.1）：只显示硬错误；not-generated / not-reached 不上顶部
+      // （列表页 game4 这种 state.md 未生成——项目卡状态点已表达，不挂黄条）
+      const hardMissing = (envelope.missing ?? []).filter(
+        (m) => m.code !== 'not-generated' && m.code !== 'not-reached'
+      )
+      const attribution = state === 'partial' && hardMissing.length > 0
         ? h('div', {
             // 琥珀稀缺性收口：归因是系统提示，不是等人决策→中性灰
             style: { padding: T.space.sm, ...T.font.caption, color: T.color.muted, background: T.color.surfaceSecondary, borderRadius: T.radius.sm },
           },
-          `部分数据不可用：${envelope.missing.map((m) => m.field ? `${m.code}(${m.field})` : m.code).join('、')}`)
+          `部分数据不可用：${hardMissing.map((m) => m.field ? `${m.code}(${m.field})` : m.code).join('、')}`)
         : null
       if (state === 'empty') {
         return h('div', null,
@@ -304,9 +308,9 @@ window.__ModuleLoader__.load({
                     step: gate.nodeId, state: gate.status,
                   }),
                   style: {
-                    padding: '4px 12px', borderRadius: 6, cursor: 'pointer',
-                    background: 'var(--dsw-alias-primary, #247bbf)', color: '#fff',
-                    border: 'none', fontSize: 12,
+                    padding: `${T.space.xs}px ${T.space.sm}px`, borderRadius: T.radius.sm, cursor: 'pointer',
+                    background: T.color.primary, color: '#fff',
+                    border: 'none', ...T.font.caption,
                   },
                 }, '去处理')))),
           // 滚动容器：项目多时超出视口可滚动（用户反馈 game7 因无滚动条看不到）
@@ -486,10 +490,10 @@ window.__ModuleLoader__.load({
               h('option', { value: 'full' }, '完整'),
             ]))),
         // 4. 方法论四组件
-        h('div', { style: { marginBottom: 16 } },
+        h('div', { style: { marginBottom: T.space.lg } },
           h('label', { style: labelStyle }, '方法论配置'),
           ['memory', 'skills', 'constitution', 'pipeline'].map((k) =>
-            h('label', { key: k, style: { marginRight: 16 } }, [
+            h('label', { key: k, style: { marginRight: T.space.lg } }, [
               h('input', { type: 'checkbox', name: k, defaultChecked: true }),
               ` ${k}`,
             ]))),
@@ -593,29 +597,28 @@ window.__ModuleLoader__.load({
       const [selectedStep, setSelectedStep] = React.useState(null)
       // expandedGroup：组折叠——null=默认当前组，点组切换展开（同时只展开一组）
       const [expandedGroup, setExpandedGroup] = React.useState(null)
-      // 面包屑：← 项目列表
-      const breadcrumb = h('div', {
-        style: { ...T.font.caption, color: T.color.muted, padding: `${T.space.sm}px ${T.space.md}px` },
-      },
-        h('span', { onClick: onBack, style: { cursor: 'pointer' } }, '← 项目列表'),
-        h('span', null, ' / '),
-        h('strong', { style: T.font.node }, project.name))
-      // R3 退路视图：页面标题 `Meta-Agent · <项目名>` + 提示条（说明可从会话页 tab 查看——
-      // 理想路径实现后提示条可删/隐藏）
-      const fallbackTitle = h('h2', {
-        style: { margin: 0, ...T.font.title, padding: `${T.space.md}px ${T.space.lg}px`, borderBottom: `1px solid ${T.color.border}` },
-      }, `Meta-Agent · ${project.name}`)
-      const fallbackHint = h('div', {
+      // W4：顶部栏一行——[← 项目列表] 按钮 + Meta-Agent · <项目名> 标题
+      const topBar = h('div', {
         style: {
-          padding: T.space.sm, ...T.font.caption, color: T.color.muted,
-          background: T.color.surfaceSecondary, borderRadius: T.radius.sm, margin: `${T.space.sm}px ${T.space.md}px`,
+          display: 'flex', alignItems: 'center', gap: T.space.md,
+          padding: `${T.space.md}px ${T.space.lg}px`,
+          borderBottom: `1px solid ${T.color.border}`,
         },
-      }, `项目概览（插件内视图——也可从会话页的「${project.name} Overview」tab 查看）`)
+      },
+        h('button', {
+          onClick: onBack,
+          style: {
+            padding: `${T.space.xs}px ${T.space.sm}px`, borderRadius: T.radius.sm, cursor: 'pointer',
+            background: T.color.surfaceSecondary, border: `1px solid ${T.color.border}`,
+            ...T.font.caption, color: T.color.text,
+          },
+        }, '← 项目列表'),
+        h('h2', { style: { margin: 0, ...T.font.title } }, `Meta-Agent · ${project.name}`))
       if (state === 'loading' || envelope === null) {
-        return h('div', null, [fallbackTitle, fallbackHint, breadcrumb, h(Skeleton, { rows: 4 })])
+        return h('div', null, [topBar, h(Skeleton, { rows: 4 })])
       }
       if (state === 'error') {
-        return h('div', null, [fallbackTitle, fallbackHint, breadcrumb,
+        return h('div', null, [topBar,
           h('div', { style: { padding: T.space.xxl, textAlign: 'center' } },
             h('h2', { style: T.font.title }, `概览加载失败（${envelope.code}）`),
             h('button', {
@@ -635,12 +638,17 @@ window.__ModuleLoader__.load({
       const effectiveExpanded = expandedGroup ?? hero?.groupId
       const groups = data?.groups ?? []
       const nodes = data?.nodes ?? []
-      const attribution = state === 'partial' && envelope.missing?.length
+      // W3：归因收口——只显示硬错误；not-generated / not-reached 不上顶部
+      // （未生成在详情区就地琥珀缺件；未走到/未选择是正常状态）
+      const hardMissing = (envelope.missing ?? []).filter(
+        (m) => m.code !== 'not-generated' && m.code !== 'not-reached'
+      )
+      const attribution = hardMissing.length > 0
         ? h('div', {
             // 琥珀稀缺性收口：归因是系统提示，不是等人决策→中性灰
             style: { padding: T.space.sm, ...T.font.caption, color: T.color.muted, background: T.color.surfaceSecondary, borderRadius: T.radius.sm, margin: `${T.space.sm}px ${T.space.md}px` },
           },
-          `部分数据不可用：${envelope.missing.map((m) => m.field ? `${m.code}(${m.field})` : m.code).join('、')}`)
+          `部分数据不可用：${hardMissing.map((m) => m.field ? `${m.code}(${m.field})` : m.code).join('、')}`)
         : null
       // HERO 卡
       const heroCard = hero && h('div', {
@@ -695,7 +703,7 @@ window.__ModuleLoader__.load({
               },
           }, '打开主会话→'),
           openState && h('div', { style: { fontSize: 12, marginTop: 8,
-            color: openState === '未找到' ? '#c00' : '#2a7' } }, openMsg)))
+            color: openState === '未找到' ? T.color.red : T.color.success } }, openMsg)))
       // === 流程条：横向 5 组 + 下方横排子节点条（UI v2.2 §二 L2 线框）===
       const currentGroupId = hero?.groupId ?? null
 
@@ -718,7 +726,8 @@ window.__ModuleLoader__.load({
               flex: 1, display: 'flex', alignItems: 'center', gap: T.space.xs,
               padding: `${T.space.sm}px ${T.space.md}px`,
               borderRadius: T.radius.md, cursor: 'pointer',
-              border: `1px solid ${expanded ? T.color.amber : T.color.border}`,
+              // 展开组琥珀边框；当前组（未展开）品牌蓝边框——两视觉维度叠加
+              border: `1px solid ${expanded ? T.color.amber : g.id === currentGroupId ? T.color.primary : T.color.border}`,
               background: expanded ? T.color.amberBg : T.color.surface,
               minWidth: 0,
             },
@@ -1036,12 +1045,14 @@ window.__ModuleLoader__.load({
           }
         }
         return h('div', { style: { color: T.color.muted, padding: T.space.md, ...T.font.body } },
-          `步骤 ${step} 的详情组件未接线（第二批：其他步骤详情块）`)
+          `节点详情待开发（步骤 ${step}）——占位`)
       }
 
       const amberStyle = { padding: T.space.md, color: T.color.amber, background: T.color.amberBg, borderRadius: T.radius.md, ...T.font.caption }
 
       // 详情区容器（切片 C：DetailRouter 按当前步路由——PRD/战术/hygiene）
+      // W2：标题用选中节点数据（effectiveStep），不用 hero（当前步）数据
+      const selectedNode = nodes.find((n) => n.step === effectiveStep)
       // 回看态：effectiveStep ≠ hero.nodeStep 时显示「← 返回当前步」
       const detailArea = h('div', {
         style: {
@@ -1050,8 +1061,11 @@ window.__ModuleLoader__.load({
         },
       },
         h('div', { style: { display: 'flex', justifyContent: 'space-between', alignItems: 'center' } },
-          h('div', { style: T.font.title },
-            `步骤 ${effectiveStep ?? '—'} · ${hero?.nodeTitle ?? '—'} · ${hero?.state ?? 'empty'}`),
+          h('div', { style: { ...T.font.title, display: 'flex', alignItems: 'center' } },
+            effectiveStep != null && h(StatusDot, { state: selectedNode?.fiveState }),
+            `步骤 ${effectiveStep ?? '—'} · ${selectedNode?.title ?? '—'} · `,
+            h('span', { style: { color: (STATE_STYLE[selectedNode?.fiveState] ?? STATE_STYLE.not_started).color } },
+              selectedNode?.fiveState ?? 'empty')),
           effectiveStep !== hero?.nodeStep && h('button', {
             onClick: () => setSelectedStep(null), // 回看态：返回当前步
             style: {
@@ -1154,9 +1168,9 @@ window.__ModuleLoader__.load({
         : null
 
       return h('div', null,
-        [fallbackTitle, fallbackHint, breadcrumb, attribution,
+        [topBar, attribution,
           gatesError && h('div', {
-            style: { padding: 8, fontSize: 12, color: '#c00', background: '#fff0f0', borderRadius: 4, margin: '8px 12px' },
+            style: { padding: T.space.sm, ...T.font.caption, color: T.color.red, background: T.color.redBg, borderRadius: T.radius.sm, margin: `${T.space.sm}px ${T.space.md}px` },
           }, `门禁读取失败：${String(gatesError).slice(0, 100)}`),
           heroCard,
           groupRow, // 横向 5 组流程条
