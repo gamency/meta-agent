@@ -788,9 +788,13 @@ window.__ModuleLoader__.load({
           if (!m) m = line.match(/^##\s*(D\d+)\b/)
           if (m) byKey[m[1]] = m[2] ?? null
         }
+        // 5.1：占位符规范化——「—」/「-」/「N/A」/「TBD」是占位不是内容 → null
+        // （UI v2.2：缺件琥珀虚线「未生成」——D5 指标未明确应显示琥珀，不是白卡「—」）
+        const isPlaceholder = (s) => !s || /^(—|-|N\/A|TBD|待定|空)$/i.test(String(s).trim())
         return PRD_DIMENSIONS.map((label) => {
           const key = label.split(' ')[0]
-          return { key, label, content: byKey[key] ?? null }
+          const raw = byKey[key] ?? null
+          return { key, label, content: isPlaceholder(raw) ? null : raw }
         })
       }
 
@@ -881,7 +885,8 @@ window.__ModuleLoader__.load({
           }
           const grid = parsePrdGrid(details.prd.text)
           if (!grid) return h('div', { style: amberStyle }, 'PRD 解析失败（畸形内容）')
-          return h('div', { style: { display: 'grid', gridTemplateColumns: '1fr 1fr', gap: T.space.sm } },
+          // 5.1：3 列网格 + 每格维度状态点（已生成=品牌点 / 缺件=琥珀点）
+          return h('div', { style: { display: 'grid', gridTemplateColumns: 'repeat(3, 1fr)', gap: T.space.sm } },
             grid.map((cell) => h('div', {
               key: cell.key,
               style: {
@@ -890,7 +895,9 @@ window.__ModuleLoader__.load({
                 background: cell.content ? T.color.surface : T.color.amberBg,
               },
             },
-              h('div', { style: T.font.node }, cell.label),
+              h('div', { style: { display: 'flex', alignItems: 'center', marginBottom: T.space.xs } },
+                h(StatusDot, { state: cell.content ? 'completed' : 'pending' }),
+                h('span', { style: T.font.node }, cell.label)),
               cell.content
                 ? h('div', null, cell.content)
                 : h('div', { style: { color: T.color.amber, ...T.font.caption } }, '未生成'))))
