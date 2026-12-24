@@ -591,6 +591,8 @@ window.__ModuleLoader__.load({
       // selectedStep：点子节点切详情区（回看态）——effectiveStep = selectedStep ?? hero.nodeStep
       // 交互流 v1：点子节点看该步详情 / 「← 返回当前步」回当前步
       const [selectedStep, setSelectedStep] = React.useState(null)
+      // expandedGroup：组折叠——null=默认当前组，点组切换展开（同时只展开一组）
+      const [expandedGroup, setExpandedGroup] = React.useState(null)
       // 面包屑：← 项目列表
       const breadcrumb = h('div', {
         style: { ...T.font.caption, color: T.color.muted, padding: `${T.space.sm}px ${T.space.md}px` },
@@ -629,6 +631,8 @@ window.__ModuleLoader__.load({
       const hero = heroFrom(data)
       // effectiveStep：回看态——selectedStep 优先（点过子节点），否则当前步
       const effectiveStep = selectedStep ?? hero?.nodeStep
+      // effectiveExpanded：组折叠——expandedGroup 优先（点过组），否则当前组
+      const effectiveExpanded = expandedGroup ?? hero?.groupId
       const groups = data?.groups ?? []
       const nodes = data?.nodes ?? []
       const attribution = state === 'partial' && envelope.missing?.length
@@ -692,57 +696,78 @@ window.__ModuleLoader__.load({
           }, '打开主会话→'),
           openState && h('div', { style: { fontSize: 12, marginTop: 8,
             color: openState === '未找到' ? '#c00' : '#2a7' } }, openMsg)))
-      // 5 组流程条（当前组展开子节点；同时只展开一组）
+      // === 流程条：横向 5 组 + 下方横排子节点条（UI v2.2 §二 L2 线框）===
       const currentGroupId = hero?.groupId ?? null
-      const groupBars = groups.map((g) => {
-        const expanded = g.id === currentGroupId
-        const ownNodes = nodes.filter((n) => (g.stages ?? []).includes(n.step))
-        const pct = g.progress && g.progress.total > 0
-          ? Math.round((g.progress.done / g.progress.total) * 100) : null
+
+      // 横向组条（W5）——每组一格，组间连接线
+      const groupRow = h('div', {
+        style: {
+          display: 'flex', alignItems: 'center', gap: 0,
+          padding: `${T.space.sm}px ${T.space.lg}px`, overflowX: 'auto',
+        },
+      }, groups.map((g, i) => {
+        const expanded = g.id === effectiveExpanded
+        const st = STATE_STYLE[g.state] ?? STATE_STYLE.not_started
+        const pctText = g.progress && g.progress.total > 0
+          ? `${g.progress.done}/${g.progress.total}` : null
+        return h('div', { key: g.id, style: { display: 'flex', alignItems: 'center', flex: 1, minWidth: 0 } },
+          // 组卡（横排一格）
+          h('div', {
+            onClick: () => setExpandedGroup(g.id === effectiveExpanded ? currentGroupId : g.id),
+            style: {
+              flex: 1, display: 'flex', alignItems: 'center', gap: T.space.xs,
+              padding: `${T.space.sm}px ${T.space.md}px`,
+              borderRadius: T.radius.md, cursor: 'pointer',
+              border: `1px solid ${expanded ? T.color.amber : T.color.border}`,
+              background: expanded ? T.color.amberBg : T.color.surface,
+              minWidth: 0,
+            },
+          },
+            h(StatusDot, { state: g.state }),
+            h('span', { style: { ...T.font.node, color: st.color, overflow: 'hidden',
+                               textOverflow: 'ellipsis', whiteSpace: 'nowrap' } }, g.title),
+            pctText && h('span', { style: { ...T.font.data, color: T.color.muted, marginLeft: 'auto' } }, pctText),
+          ),
+          // 组间连接线（除最后一个）
+          i < groups.length - 1 && h('div', {
+            style: { width: 12, height: 2, background: T.color.border, flexShrink: 0 },
+          }),
+        )
+      }))
+
+      // 展开组的子节点横排条（W1）
+      const expandedGroupData = groups.find((g) => g.id === effectiveExpanded)
+      const expandedOwnNodes = expandedGroupData
+        ? nodes.filter((n) => (expandedGroupData.stages ?? []).includes(n.step))
+        : []
+      const nodeRow = expandedGroupData && h('div', {
+        style: {
+          display: 'flex', gap: T.space.sm, padding: `0 ${T.space.lg}px ${T.space.sm}px`,
+          flexWrap: 'wrap',
+        },
+      }, expandedOwnNodes.map((n) => {
+        const st = STATE_STYLE[n.fiveState] ?? STATE_STYLE.not_started
+        const isCurrent = n.step === hero?.nodeStep
+        const isSelected = n.step === effectiveStep
         return h('div', {
-          key: g.id,
+          key: n.step,
+          onClick: () => setSelectedStep(n.step), // 点子节点切详情区（回看态）
           style: {
-            margin: `${T.space.xs}px ${T.space.md}px`, padding: `${T.space.sm}px ${T.space.md}px`, borderRadius: T.radius.md, cursor: 'pointer',
-            border: `1px solid ${T.color.border}`,
-            background: expanded ? T.color.surfaceSecondary : T.color.surface,
+            display: 'flex', alignItems: 'center', gap: T.space.xs,
+            padding: `${T.space.xs}px ${T.space.sm}px`,
+            borderRadius: T.radius.pill, cursor: 'pointer',
+            // 选中态（琥珀）> 当前步（品牌蓝）
+            border: `1px solid ${isSelected ? T.color.amber : isCurrent ? T.color.primary : T.color.border}`,
+            background: isSelected ? T.color.amberBg : T.color.surface,
           },
         },
-          h('div', { style: { display: 'flex', justifyContent: 'space-between', alignItems: 'center' } },
-            h('strong', { style: T.font.node }, g.title),
-            h('span', { style: { ...T.font.caption, color: T.color.muted, display: 'flex', alignItems: 'center' } },
-              h(StatusDot, { state: g.state }), g.state)),
-          pct != null && h('div', { style: { height: 4, background: T.color.surfaceSecondary, borderRadius: T.radius.sm, marginTop: T.space.sm } },
-            h('div', {
-              style: {
-                width: `${pct}%`, height: '100%',
-                background: T.color.primary, borderRadius: T.radius.sm,
-              },
-            })),
-          expanded && h('div', { style: { marginTop: T.space.sm } },
-            ownNodes.map((n) => h('div', {
-              key: n.step,
-              onClick: () => setSelectedStep(n.step), // 点子节点切详情区（回看态）
-              cursor: 'pointer',
-              style: {
-                padding: `${T.space.xs}px ${T.space.sm}px`, margin: `${T.space.xs}px 0`, ...T.font.body,
-                display: 'flex', alignItems: 'center',
-                // 选中态优先（点过子节点）> 当前步高亮
-                borderLeft: n.step === selectedStep
-                  ? `3px solid ${T.color.amber}`
-                  : n.step === hero?.nodeStep
-                  ? `3px solid ${T.color.primary}`
-                  : '3px solid transparent',
-                // 选中态：琥珀背景提示
-                background: n.step === selectedStep ? T.color.amberBg : 'transparent',
-              },
-            },
-              h(StatusDot, { state: n.fiveState }),
-              `步骤 ${n.step} · ${n.title} · `,
-              h('span', { style: { color: (STATE_STYLE[n.fiveState] ?? STATE_STYLE.not_started).color } }, n.fiveState),
-              n.notApplicableReason
-                ? h('span', { style: { color: T.color.muted, marginLeft: T.space.xs } }, `（${n.notApplicableReason}）`)
-                : null))))
-      })
+          h(StatusDot, { state: n.fiveState, size: 6 }),
+          h('span', { style: { ...T.font.caption, color: st.color } },
+            `${n.step} · ${n.title}`),
+          n.notApplicableReason && h('span', { style: { ...T.font.caption, color: T.color.muted } },
+            `（${n.notApplicableReason}）`),
+        )
+      }))
       // === 切片 C：详情区三个签名组件（DetailRouter 契约内联——按当前步路由）===
 
       /** parsePrdGrid（D1–D11 网格，缺项 null 琥珀）。 */
@@ -1134,8 +1159,9 @@ window.__ModuleLoader__.load({
             style: { padding: 8, fontSize: 12, color: '#c00', background: '#fff0f0', borderRadius: 4, margin: '8px 12px' },
           }, `门禁读取失败：${String(gatesError).slice(0, 100)}`),
           heroCard,
-          h('div', { style: { ...T.font.caption, color: T.color.muted, padding: `${T.space.xs}px ${T.space.md}px` } }, '流程条（两级，5 组）'),
-          groupBars, detailArea, gateBlock])
+          groupRow, // 横向 5 组流程条
+          nodeRow, // 展开组子节点横排条
+          detailArea, gateBlock])
     }
 
     /** 主面板（R1——视图三态：list | create | overview；L1 项目列表结构：
