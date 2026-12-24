@@ -57,7 +57,7 @@ function classifyAbsence(step, context) {
  * 要求 methodologyVersion/创建时间——methodologyVersion 从 bootstrap-config
  * 读（config.methodologyVersion，缺省 null）；createdAt 来自注册表 ts
  * （T2.1 M8 落地后由 listProjects/readProjectView 注入，T1.2 缺省 null）。 */
-function buildHero(groups, nodes, currentStep, config) {
+function buildHero(groups, nodes, currentStep, config, createdAt) {
   if (currentStep == null) return null
   const group = groups.find((g) => g.stages.includes(currentStep))
   const node = nodes.find((n) => n.step === currentStep)
@@ -69,7 +69,7 @@ function buildHero(groups, nodes, currentStep, config) {
     nodeTitle: node.title,
     state: node.fiveState,
     methodologyVersion: config?.methodologyVersion ?? null,
-    createdAt: null, // TODO(T2.1)：注册表 ts（M8 落地后注入）
+    createdAt: createdAt ?? null, // 注册表 ts（listProjects 已带 record.ts）
   }
 }
 
@@ -78,7 +78,7 @@ function buildHero(groups, nodes, currentStep, config) {
  * readers：{ readAsset(ctx, projectPath, relPath), readConfig(ctx, projectPath) }
  * 生产路径由 Host 侧 host-read.js 提供（§3.1），单测注入假实现。
  */
-export async function readProjectView({ projectPath, readers, context = {} } = {}) {
+export async function readProjectView({ projectPath, readers, context = {}, createdAt } = {}) {
   if (!readers?.readAsset || !readers?.readConfig || !readers?.listDir || !readers?.ctx) {
     // readers.ctx 缺失 → 显式 read-failed（不再静默降级 { projectPath }——
     // 下游 ctx.fs undefined 的 read-failed 会掩盖「readers 契约不完整」真因）
@@ -217,7 +217,7 @@ export async function readProjectView({ projectPath, readers, context = {} } = {
     schemaVersion: VIEW_SCHEMA_VERSION,
     ok: true,
     data: {
-      hero: buildHero(state.groups, state.nodes, context.currentStep, parts.config),
+      hero: buildHero(state.groups, state.nodes, context.currentStep, parts.config, createdAt),
       groups: state.groups,
       nodes: state.nodes,
       files: parts.scaffold ?? null,

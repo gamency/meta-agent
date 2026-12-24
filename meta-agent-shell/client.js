@@ -545,7 +545,7 @@ window.__ModuleLoader__.load({
       const [envelope, setEnvelope] = React.useState(null)
       React.useEffect(() => {
         let cancelled = false
-        callHost('readProjectView', { projectPath: project.path, currentStep: project.step })
+        callHost('readProjectView', { projectPath: project.path, currentStep: project.step, createdAt: project.createdAt })
           .then((r) => {
             if (cancelled) return
             const payload = r?.value ?? r
@@ -570,6 +570,10 @@ window.__ModuleLoader__.load({
             if (payload?.ok) {
               setGates(payload.data?.gates ?? [])
               setGatesError(null)
+            } else if (payload?.code === 'not-generated') {
+              // not-generated = 门禁还没生成（项目刚起，未过门禁）——不是失败，静默
+              setGates([])
+              setGatesError(null)
             } else {
               // 非 not-generated 错误不静默（团队评审）——归因条可见
               setGates([])
@@ -584,6 +588,9 @@ window.__ModuleLoader__.load({
       const [mainSessionId, setMainSessionId] = React.useState(null) // openMainSession 返回的 sessionId（详情区节点对话跳转用）
       const [gateState, setGateState] = React.useState(null) // 发起裁决：发起中|已发起|失败
       const [gateMsg, setGateMsg] = React.useState(null)
+      // selectedStep：点子节点切详情区（回看态）——effectiveStep = selectedStep ?? hero.nodeStep
+      // 交互流 v1：点子节点看该步详情 / 「← 返回当前步」回当前步
+      const [selectedStep, setSelectedStep] = React.useState(null)
       // 面包屑：← 项目列表
       const breadcrumb = h('div', {
         style: { ...T.font.caption, color: T.color.muted, padding: `${T.space.sm}px ${T.space.md}px` },
@@ -620,6 +627,8 @@ window.__ModuleLoader__.load({
       }
       const data = envelope.data
       const hero = heroFrom(data)
+      // effectiveStep：回看态——selectedStep 优先（点过子节点），否则当前步
+      const effectiveStep = selectedStep ?? hero?.nodeStep
       const groups = data?.groups ?? []
       const nodes = data?.nodes ?? []
       const attribution = state === 'partial' && envelope.missing?.length
@@ -712,12 +721,19 @@ window.__ModuleLoader__.load({
           expanded && h('div', { style: { marginTop: T.space.sm } },
             ownNodes.map((n) => h('div', {
               key: n.step,
+              onClick: () => setSelectedStep(n.step), // 点子节点切详情区（回看态）
+              cursor: 'pointer',
               style: {
                 padding: `${T.space.xs}px ${T.space.sm}px`, margin: `${T.space.xs}px 0`, ...T.font.body,
                 display: 'flex', alignItems: 'center',
-                borderLeft: n.step === hero?.nodeStep
+                // 选中态优先（点过子节点）> 当前步高亮
+                borderLeft: n.step === selectedStep
+                  ? `3px solid ${T.color.amber}`
+                  : n.step === hero?.nodeStep
                   ? `3px solid ${T.color.primary}`
                   : '3px solid transparent',
+                // 选中态：琥珀背景提示
+                background: n.step === selectedStep ? T.color.amberBg : 'transparent',
               },
             },
               h(StatusDot, { state: n.fiveState }),
@@ -1001,17 +1017,28 @@ window.__ModuleLoader__.load({
       const amberStyle = { padding: T.space.md, color: T.color.amber, background: T.color.amberBg, borderRadius: T.radius.md, ...T.font.caption }
 
       // 详情区容器（切片 C：DetailRouter 按当前步路由——PRD/战术/hygiene）
+      // 回看态：effectiveStep ≠ hero.nodeStep 时显示「← 返回当前步」
       const detailArea = h('div', {
         style: {
           margin: `${T.space.sm}px ${T.space.md}px`, padding: T.space.lg, borderRadius: T.radius.lg,
           border: `1px solid ${T.color.border}`,
         },
       },
-        h('div', { style: T.font.title }, `步骤 ${hero?.nodeStep ?? '—'} · ${hero?.nodeTitle ?? '—'} · ${hero?.state ?? 'empty'}`),
+        h('div', { style: { display: 'flex', justifyContent: 'space-between', alignItems: 'center' } },
+          h('div', { style: T.font.title },
+            `步骤 ${effectiveStep ?? '—'} · ${hero?.nodeTitle ?? '—'} · ${hero?.state ?? 'empty'}`),
+          effectiveStep !== hero?.nodeStep && h('button', {
+            onClick: () => setSelectedStep(null), // 回看态：返回当前步
+            style: {
+              padding: `${T.space.xs}px ${T.space.sm}px`, borderRadius: T.radius.sm, cursor: 'pointer',
+              background: T.color.surfaceSecondary, border: `1px solid ${T.color.border}`,
+              ...T.font.caption, color: T.color.muted,
+            },
+          }, '← 返回当前步')),
         // onEnterNodeDialog：进入节点对话按钮回调——跳主会话 + 提示 subagent 位置
         // （navigateToSession 需要 sessionId——存储 openMainSession 返回的）
         h(DetailRouter, {
-          step: hero?.nodeStep,
+          step: effectiveStep,
           details: data?.details ?? {},
           onEnterNodeDialog: (agent, nodeStep) => {
             // mainSessionId 依赖顺序（团队评审 #3）：用户直接点「进入节点对话」
