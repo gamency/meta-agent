@@ -305,7 +305,7 @@ window.__ModuleLoader__.load({
                 h('button', {
                   onClick: () => onSelect?.({
                     ...project, // 9.1-B：补全 currentStep/createdAt（HERO 不为 null）
-                    selectedStep: gate.nodeId, state: gate.status,
+                    selectedStep: gate.nodeId,
                   }),
                   style: {
                     padding: `${T.space.xs}px ${T.space.sm}px`, borderRadius: T.radius.sm, cursor: 'pointer',
@@ -559,7 +559,9 @@ window.__ModuleLoader__.load({
           .catch((e) => {
             if (!cancelled) setEnvelope({ ok: false, code: String(e?.message ?? e) })
           })
-      }, [callHost, project.path])
+      // 9.1：依赖补全——入口切换（L1 收件箱/项目卡）project.currentStep/createdAt
+      // 变化时重新取数（HERO 不吃旧值）
+      }, [callHost, project.path, project.currentStep, project.createdAt])
       const state = overviewState(envelope)
       // 门禁 hooks（必须在 early-return 之前——hooks 顺序跨渲染一致，
       // 否则 loading→ok 时 hooks 数量变化 → React 抛错 → 白页——切片 C/D 事故）
