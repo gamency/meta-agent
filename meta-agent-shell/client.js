@@ -304,7 +304,7 @@ window.__ModuleLoader__.load({
                   }, `待重估项：${(gate.reestimate ?? []).join('；')}`)),
                 h('button', {
                   onClick: () => onSelect?.({
-                    path: project.path, name: project.name,
+                    ...project, // 9.1-B：补全 currentStep/createdAt（HERO 不为 null）
                     selectedStep: gate.nodeId, state: gate.status,
                   }),
                   style: {
@@ -810,13 +810,16 @@ window.__ModuleLoader__.load({
         })
       }
 
-      /** parseTactical（六件套——按标题行匹配防子串误报）。 */
+      /** parseTactical（六件套——按标题行匹配防子串误报）。
+       * 8.3：允许编号前缀（## 聚合 / ## 1. 聚合——真实文档常用编号小节）；
+       * 契约漂移第 6 例：战术技能产出编号标题，parser 只认无编号。 */
       function parseTactical(text) {
         if (typeof text !== 'string' || text.trim() === '') return null
         const found = new Set()
         for (const line of text.split('\n')) {
           for (const piece of TACTICAL_SIX) {
-            if (new RegExp(`^##\\s*${piece}`).test(line)) found.add(piece)
+            // 编号前缀可选：## 聚合 或 ## 1. 聚合 都认
+            if (new RegExp(`^##\\s*(?:\\d+\\.\\s*)?${piece}`).test(line)) found.add(piece)
           }
         }
         return TACTICAL_SIX.map((piece) => ({
@@ -1133,7 +1136,9 @@ window.__ModuleLoader__.load({
       const currentGate = gates?.find((g) => String(g.nodeId) === String(effectiveStep ?? '')) ?? null
       // 门禁三态色（F-05-09）：passed=绿 / passed_with_reestimate=琥珀 / rejected=红
       const gateColor = (STATE_STYLE[currentGate?.status] ?? { color: T.color.text }).color
-      const gateBlock = gates?.length
+      // 9.1-A：门禁块条件用 currentGate（不是 gates?.length——选中无门禁节点
+      // 要隐藏门禁块，不是显示「— 门禁 unknown」）
+      const gateBlock = currentGate
         ? h('div', {
             style: {
               margin: `${T.space.sm}px ${T.space.md}px`, padding: T.space.lg, borderRadius: T.radius.lg,
@@ -1195,39 +1200,40 @@ window.__ModuleLoader__.load({
           }, `门禁读取失败：${String(gatesError).slice(0, 100)}`),
           heroCard,
           // 8.2 本项目待你决策（同源不同层：L1 跨项目全局 / 概览本项目）
-          projectPending.length > 0 && h('div', {
-            style: {
-              margin: `${T.space.sm}px ${T.space.md}px`, padding: T.space.md,
-              borderRadius: T.radius.md,
-              background: T.color.amberBg, border: `1px solid ${T.color.amber}`,
-            },
-          },
-            h('div', { style: { display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: T.space.xs } },
-              h('div', { style: { ...T.font.node, color: T.color.amber } },
-                `本项目待你决策 ${projectPending.length}`),
-              h('span', { style: { ...T.font.caption, color: T.color.muted } }, '同源：L1 跨项目收件箱')),
-            projectPending.map((g) =>
-              h('div', {
-                key: `${g.nodeId}-${g.status}`,
-                style: {
-                  display: 'flex', justifyContent: 'space-between', alignItems: 'center',
-                  padding: `${T.space.xs}px ${T.space.sm}px`, ...T.font.body,
-                  borderBottom: `1px solid ${T.color.border}`,
-                },
+          // 提取为独立变量——隔离渲染错误
+          (() => {
+            if (!projectPending?.length) return null
+            return h('div', {
+              style: {
+                margin: `${T.space.sm}px ${T.space.md}px`, padding: T.space.md,
+                borderRadius: T.radius.md,
+                background: T.color.amberBg, border: `1px solid ${T.color.amber}`,
               },
-                h('span', null,
-                  h('strong', { style: { marginRight: T.space.xs } }, `${g.nodeId} 门禁`),
-                  h('span', { style: { color: g.status === 'rejected' ? T.color.red : T.color.amber } },
-                    g.status === 'rejected' ? '驳回' : '部分通过（待重估）'),
-                  g.reestimate?.length > 0 && h('span', { style: { color: T.color.muted, ...T.font.caption, marginLeft: T.space.sm } },
-                    `待重估：${g.reestimate.join('；').slice(0, 60)}`)),
-                h('button', {
-                  onClick: () => setSelectedStep(g.nodeId),
+            },
+              h('div', { style: { ...T.font.node, color: T.color.amber, marginBottom: T.space.xs } },
+                `本项目待你决策 ${projectPending.length}`),
+              projectPending.map((g) =>
+                h('div', {
+                  key: `${g.nodeId}-${g.status}`,
                   style: {
-                    padding: `${T.space.xs}px ${T.space.sm}px`, borderRadius: T.radius.sm, cursor: 'pointer',
-                    background: T.color.primary, color: '#fff', border: 'none', ...T.font.caption,
+                    display: 'flex', justifyContent: 'space-between', alignItems: 'center',
+                    padding: `${T.space.xs}px ${T.space.sm}px`, ...T.font.body,
+                    borderBottom: `1px solid ${T.color.border}`,
                   },
-                }, '查看')))),
+                },
+                  h('span', null,
+                    h('strong', { style: { marginRight: T.space.xs } }, `${g.nodeId} 门禁`),
+                    h('span', { style: { color: g.status === 'rejected' ? T.color.red : T.color.amber } },
+                      g.status === 'rejected' ? '驳回' : '部分通过（待重估）')),
+                  h('button', {
+                    onClick: () => setSelectedStep(g.nodeId),
+                    style: {
+                      padding: `${T.space.xs}px ${T.space.sm}px`, borderRadius: T.radius.sm, cursor: 'pointer',
+                      background: T.color.primary, color: '#fff', border: 'none', ...T.font.caption,
+                    },
+                  }, '查看')))
+            )
+          })(),
           groupRow, // 横向 5 组流程条
           nodeRow, // 展开组子节点横排条
           detailArea, gateBlock])
