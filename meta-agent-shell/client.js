@@ -305,7 +305,7 @@ window.__ModuleLoader__.load({
                 h('button', {
                   onClick: () => onSelect?.({
                     path: project.path, name: project.name,
-                    step: gate.nodeId, state: gate.status,
+                    selectedStep: gate.nodeId, state: gate.status,
                   }),
                   style: {
                     padding: `${T.space.xs}px ${T.space.sm}px`, borderRadius: T.radius.sm, cursor: 'pointer',
@@ -321,7 +321,7 @@ window.__ModuleLoader__.load({
             const pct = c.progress.total > 0 ? Math.round((c.progress.done / c.progress.total) * 100) : 0
             return h('div', {
               key: c.id,
-              onClick: () => onSelect?.({ path: c.path, name: c.name, step: c.badge.step, state: c.badge.state }),
+              onClick: () => onSelect?.({ path: c.path, name: c.name, currentStep: c.badge.step, state: c.badge.state }),
               style: {
                 padding: T.space.lg, marginBottom: T.space.md, borderRadius: T.radius.lg, cursor: 'pointer',
                 border: `1px solid ${T.color.border}`,
@@ -549,7 +549,7 @@ window.__ModuleLoader__.load({
       const [envelope, setEnvelope] = React.useState(null)
       React.useEffect(() => {
         let cancelled = false
-        callHost('readProjectView', { projectPath: project.path, currentStep: project.step, createdAt: project.createdAt })
+        callHost('readProjectView', { projectPath: project.path, currentStep: project.currentStep, createdAt: project.createdAt })
           .then((r) => {
             if (cancelled) return
             const payload = r?.value ?? r
@@ -565,6 +565,8 @@ window.__ModuleLoader__.load({
       // 否则 loading→ok 时 hooks 数量变化 → React 抛错 → 白页——切片 C/D 事故）
       const [gates, setGates] = React.useState(null)
       const [gatesError, setGatesError] = React.useState(null)
+      // 8.2 本项目待你决策（过滤 gates 中 passed_with_reestimate/rejected——与 L1 跨项目收件箱同源不同层）
+      const [projectPending, setProjectPending] = React.useState([])
       React.useEffect(() => {
         let cancelled = false
         callHost('readGates', { projectPath: project.path })
@@ -573,18 +575,24 @@ window.__ModuleLoader__.load({
             const payload = r?.value ?? r
             if (payload?.ok) {
               setGates(payload.data?.gates ?? [])
+              // 8.2 本项目待你决策：过滤 passed_with_reestimate/rejected（同源不同层）
+              setProjectPending((payload.data?.gates ?? []).filter(
+                (g) => g.status === 'passed_with_reestimate' || g.status === 'rejected'
+              ))
               setGatesError(null)
             } else if (payload?.code === 'not-generated') {
               // not-generated = 门禁还没生成（项目刚起，未过门禁）——不是失败，静默
               setGates([])
+              setProjectPending([])
               setGatesError(null)
             } else {
               // 非 not-generated 错误不静默（团队评审）——归因条可见
               setGates([])
+              setProjectPending([])
               setGatesError(payload?.code ?? payload?.error?.code ?? 'unknown')
             }
           })
-          .catch((e) => { if (!cancelled) { setGates([]); setGatesError(String(e?.message ?? e)) } })
+          .catch((e) => { if (!cancelled) { setGates([]); setProjectPending([]); setGatesError(String(e?.message ?? e)) } })
       }, [callHost, project.path])
       // 会话发起状态（两按钮分开 state——团队评审：共享 state 点一个另一个也 disabled）
       const [openState, setOpenState] = React.useState(null) // 打开会话：发起中|已发起|失败
@@ -594,7 +602,9 @@ window.__ModuleLoader__.load({
       const [gateMsg, setGateMsg] = React.useState(null)
       // selectedStep：点子节点切详情区（回看态）——effectiveStep = selectedStep ?? hero.nodeStep
       // 交互流 v1：点子节点看该步详情 / 「← 返回当前步」回当前步
-      const [selectedStep, setSelectedStep] = React.useState(null)
+      // 8.1-B：初始化用 project.selectedStep（收件箱去处理传入）——currentStep（真当前步）
+      // 传给 readProjectView（HERO 不被污染）
+      const [selectedStep, setSelectedStep] = React.useState(project.selectedStep ?? null)
       // expandedGroup：组折叠——null=默认当前组，点组切换展开（同时只展开一组）
       const [expandedGroup, setExpandedGroup] = React.useState(null)
       // W4：顶部栏一行——[← 项目列表] 按钮 + Meta-Agent · <项目名> 标题
@@ -632,12 +642,14 @@ window.__ModuleLoader__.load({
       }
       const data = envelope.data
       const hero = heroFrom(data)
-      // effectiveStep：回看态——selectedStep 优先（点过子节点），否则当前步
-      const effectiveStep = selectedStep ?? hero?.nodeStep
-      // effectiveExpanded：组折叠——expandedGroup 优先（点过组），否则当前组
-      const effectiveExpanded = expandedGroup ?? hero?.groupId
       const groups = data?.groups ?? []
       const nodes = data?.nodes ?? []
+      // effectiveStep：回看态——selectedStep 优先（点过子节点），否则当前步
+      const effectiveStep = selectedStep ?? hero?.nodeStep
+      // effectiveExpanded：组折叠——expandedGroup 优先（点过组），否则 selectedStep 所在组 > 当前组
+      // 8.1-C：收件箱去处理到 step 5 → 默认展开「设计与架构」组（3–7）——流程条和详情区对得上
+      const selectedNodeGroup = groups.find((g) => (g.stages ?? []).includes(effectiveStep))
+      const effectiveExpanded = expandedGroup ?? selectedNodeGroup?.id ?? hero?.groupId
       // W3：归因收口——只显示硬错误；not-generated / not-reached 不上顶部
       // （未生成在详情区就地琥珀缺件；未走到/未选择是正常状态）
       const hardMissing = (envelope.missing ?? []).filter(
@@ -1116,7 +1128,9 @@ window.__ModuleLoader__.load({
         }))
       // 门禁块（切片 D：T3.2 门禁回显——三态染色 + 待重估项 + 发起裁决会话；
       // 外壳不写 verdict——「发起裁决会话」跳 DSH 原生会话）
-      const currentGate = gates?.find((g) => String(g.nodeId) === String(hero?.nodeStep ?? '')) ?? gates?.[0]
+      // 8.1-A：门禁用 effectiveStep 匹配（不是 hero.nodeStep——选中子节点时
+      // 要显示选中步的门禁）；去掉 gates[0] fallback——匹配不到=无门禁块（诚实）
+      const currentGate = gates?.find((g) => String(g.nodeId) === String(effectiveStep ?? '')) ?? null
       // 门禁三态色（F-05-09）：passed=绿 / passed_with_reestimate=琥珀 / rejected=红
       const gateColor = (STATE_STYLE[currentGate?.status] ?? { color: T.color.text }).color
       const gateBlock = gates?.length
@@ -1180,6 +1194,40 @@ window.__ModuleLoader__.load({
             style: { padding: T.space.sm, ...T.font.caption, color: T.color.red, background: T.color.redBg, borderRadius: T.radius.sm, margin: `${T.space.sm}px ${T.space.md}px` },
           }, `门禁读取失败：${String(gatesError).slice(0, 100)}`),
           heroCard,
+          // 8.2 本项目待你决策（同源不同层：L1 跨项目全局 / 概览本项目）
+          projectPending.length > 0 && h('div', {
+            style: {
+              margin: `${T.space.sm}px ${T.space.md}px`, padding: T.space.md,
+              borderRadius: T.radius.md,
+              background: T.color.amberBg, border: `1px solid ${T.color.amber}`,
+            },
+          },
+            h('div', { style: { display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: T.space.xs } },
+              h('div', { style: { ...T.font.node, color: T.color.amber } },
+                `本项目待你决策 ${projectPending.length}`),
+              h('span', { style: { ...T.font.caption, color: T.color.muted } }, '同源：L1 跨项目收件箱')),
+            projectPending.map((g) =>
+              h('div', {
+                key: `${g.nodeId}-${g.status}`,
+                style: {
+                  display: 'flex', justifyContent: 'space-between', alignItems: 'center',
+                  padding: `${T.space.xs}px ${T.space.sm}px`, ...T.font.body,
+                  borderBottom: `1px solid ${T.color.border}`,
+                },
+              },
+                h('span', null,
+                  h('strong', { style: { marginRight: T.space.xs } }, `${g.nodeId} 门禁`),
+                  h('span', { style: { color: g.status === 'rejected' ? T.color.red : T.color.amber } },
+                    g.status === 'rejected' ? '驳回' : '部分通过（待重估）'),
+                  g.reestimate?.length > 0 && h('span', { style: { color: T.color.muted, ...T.font.caption, marginLeft: T.space.sm } },
+                    `待重估：${g.reestimate.join('；').slice(0, 60)}`)),
+                h('button', {
+                  onClick: () => setSelectedStep(g.nodeId),
+                  style: {
+                    padding: `${T.space.xs}px ${T.space.sm}px`, borderRadius: T.radius.sm, cursor: 'pointer',
+                    background: T.color.primary, color: '#fff', border: 'none', ...T.font.caption,
+                  },
+                }, '查看')))),
           groupRow, // 横向 5 组流程条
           nodeRow, // 展开组子节点横排条
           detailArea, gateBlock])
