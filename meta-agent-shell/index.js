@@ -73,6 +73,16 @@ class ShellApi extends TypertRemoteService {
   }
 
   /**
+   * 发起门禁裁决（9.3——外壳只发起不裁决：向主会话 followup 结构化
+   * 裁决请求——agent 用 ask_user_question 弹三态选择，用户选择后 agent 落盘
+   * verdict；外壳只回显）。
+   */
+  async startGateAdjudication(input) {
+    const { startGateAdjudication: sga } = await import('./src/host/m10-sessions.js')
+    return sga(this.ctx, input)
+  }
+
+  /**
    * 单项目概览（M5 readProjectView——切片 B：点卡进概览的数据源）。
    * @param input {projectPath, currentStep}
    * currentStep 与 listProjects 同一口径（断点）——两边算的步骤一致。
@@ -129,6 +139,7 @@ Object.defineProperty(ShellApi.prototype, REMOTE_METHOD_DESCRIPTOR, {
       { method: 'readProjectView', invocation: { kind: 'direct' } },
       { method: 'readGates', invocation: { kind: 'direct' } },
       { method: 'openMainSession', invocation: { kind: 'direct' } },
+      { method: 'startGateAdjudication', invocation: { kind: 'direct' } },
     ],
   },
   configurable: true,

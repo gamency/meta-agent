@@ -117,6 +117,7 @@ test('openMainSession：找项目主会话（v2.4——跳主会话，不创建/
   const ctx = {
     sessionController: {
       list: async () => ({ items: [{ sessionId: 'sess-main', cwd: '/w/p', blank: false, running: false }] }),
+      resolveAgent: async () => ({ agent: { followup: async () => {}, session: { id: 'sess-main' } } }),
     },
     workspaceRegistry: { create: async () => ({ id: 'ws-1' }) },
   }

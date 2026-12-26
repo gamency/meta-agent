@@ -142,28 +142,18 @@ export async function createProjectSession(ctx, input = {}) {
 }
 
 /**
- * openMainSession：打开项目主会话（v2.4 模型——UI 设计修正）：
- * **一个项目 = 一个 workspace + 一个主会话（orchestrator）+ DSH 原生 subagent 页；
- * 节点 ≠ 会话**——「打开会话」= 跳主会话（不创建、不 followup——followup 投消息
- * 浪费 token 且不干正事，用户实测批评）。
- * @returns {ok:true, data:{sessionId, resumed}}——Client 侧导航（DSH 原生会话页）；
- *   无导航 API 时 Client 提示位置（「主会话在侧栏 workspaces/项目名」）
+ * getOrResolveMainAgent：定位项目主会话并解析 agent handle（openMainSession /
+ * startGateAdjudication 复用——不新建重复会话）。
+ * @returns {ok:true, data:{agent, sessionId, workspaceId}} 或失败归因信封
  */
-export async function openMainSession(ctx, input = {}) {
-  const { projectPath } = input
+async function getOrResolveMainAgent(ctx, projectPath) {
   if (!projectPath) {
-    return { ok: false, code: 'schema-rejected', message: 'openMainSession 需要 projectPath' }
+    return { ok: false, code: 'schema-rejected', message: 'projectPath 必填' }
   }
   if (!ctx?.sessionController?.list) {
     return { ok: false, code: 'write-failed', message: 'sessionController.list 不可用' }
   }
-  // 1. workspace 注册（项目 workspace 文件夹——侧栏可见）
-  // **幂等性**：workspaceRegistry.create 内部 createCanonical 查 entities Map
-  // 同 path 返回已有——同一实例内重复调用安全（不会建重名 workspace）。
-  // 目录已存在时直接返回已有 Workspace，不新建。
-  // **根因**：不能解构方法引用（const reg = ctx.workspaceRegistry?.create）
-  // 再调用——JS this 绑定丢失 → create 内部 this.enqueueOperation 报错。
-  // 必须直接在对象上调用，保持 this 绑定。
+  // 1. workspace 注册（幂等——createCanonical 查 entities Map 同 path 返回已有）
   let workspaceId = null
   try {
     if (ctx.workspaceRegistry?.create) {
@@ -171,12 +161,9 @@ export async function openMainSession(ctx, input = {}) {
       workspaceId = ws?.id ?? ws?.workspaceId ?? null
     }
   } catch (e) {
-    // 注册失败可见归因（不静默吞——用户需要知道 workspace 没建成功）
-    console.warn('[meta-agent-shell] openMainSession workspaceRegistry.create 失败:', String(e?.message ?? e))
+    console.warn('[meta-agent-shell] workspaceRegistry.create 失败:', String(e?.message ?? e))
   }
-
-  // 2. 找项目主会话（cwd === projectPath 的非 blank 会话——v2.4：一个项目
-  // 一个主会话；不是每节点一个）
+  // 2. 找项目主会话（cwd === projectPath 的非 blank 会话）
   let mainSession = null
   try {
     const listed = await ctx.sessionController.list({})
@@ -186,16 +173,91 @@ export async function openMainSession(ctx, input = {}) {
     return { ok: false, code: 'read-failed', message: `主会话查找失败：${String(e?.message ?? e).slice(0, 120)}` }
   }
   if (!mainSession) {
-    // 无主会话——不静默创建（用户批评：静默建会话浪费 token）——
-    // 诚实提示：主会话在项目创建时建立（新建项目链路）
     return {
       ok: false,
       code: 'not-generated',
       message: '项目主会话未找到——请先在项目列表「新建项目」（主会话随项目创建）；或主会话在侧栏 workspaces/项目名',
-      detail: `workspaceId=${workspaceId ?? 'null'}`,
     }
   }
-  return { ok: true, data: { sessionId: mainSession.sessionId, resumed: true, workspaceId } }
+  // 3. resolveAgent → agent handle（followup 需要 agent handle）
+  let agent = null
+  try {
+    if (!ctx.sessionController?.resolveAgent) {
+      return { ok: false, code: 'write-failed', message: 'sessionController.resolveAgent 不可用' }
+    }
+    const found = await ctx.sessionController.resolveAgent(mainSession.sessionId)
+    agent = found && !('error' in found) ? found.agent : null
+  } catch (e) {
+    return { ok: false, code: 'read-failed', message: `resolveAgent 失败：${String(e?.message ?? e).slice(0, 120)}` }
+  }
+  if (!agent) {
+    return { ok: false, code: 'read-failed', message: '无法获取 agent handle（主会话）' }
+  }
+  return { ok: true, data: { agent, sessionId: mainSession.sessionId, workspaceId } }
+}
+
+/**
+ * openMainSession：打开项目主会话（v2.4——不创建、不 followup）。
+ */
+export async function openMainSession(ctx, input = {}) {
+  const r = await getOrResolveMainAgent(ctx, input?.projectPath)
+  if (!r.ok) return r
+  const { agent, sessionId, workspaceId } = r.data
+  return { ok: true, data: { sessionId, resumed: true, workspaceId } }
+}
+
+/**
+ * startGateAdjudication：发起门禁裁决（9.3——外壳只发起不裁决）。
+ * 向主会话 followup 结构化裁决请求——agent 用 ask_user_question 弹三态选择
+ * （通过/部分通过并重估/驳回并回滚），用户选择后 agent 落盘 verdict。
+ * 外壳不写 verdict——只回显。
+ */
+export async function startGateAdjudication(ctx, input = {}) {
+  const { projectPath, nodeId, gateStatus, gateReason, reestimateItems, rollbackTo } = input ?? {}
+  if (!projectPath || nodeId == null) {
+    return { ok: false, code: 'field-missing', message: 'projectPath/nodeId 必填' }
+  }
+  // 1. 取主会话 agent（复用——不新建重复会话）
+  const r = await getOrResolveMainAgent(ctx, projectPath)
+  if (!r.ok || !r.data?.agent) return r
+  const { agent, sessionId } = r.data
+  // 2. 结构化裁决请求（不是让用户手打——契约漂移血泪教训）
+  const prompt = [
+    '[Meta-Agent 门禁裁决请求]',
+    `项目路径：${projectPath}`,
+    `门禁节点：步骤 ${nodeId}`,
+    `当前门禁状态：${gateStatus ?? 'unknown'}`,
+    `当前理由：${gateReason ?? '—'}`,
+    `待重估项：${(reestimateItems ?? []).join('；') || '无'}`,
+    `回滚目标：${rollbackTo ?? '无'}`,
+    '',
+    '请执行以下裁决流程：',
+    '1. 读取 docs/gates/ 下该节点最新门禁文件、docs/state.md 及该节点对应产物；',
+    '2. 调用 ask_user_question 向用户发起结构化选择，选项必须包含：',
+    '   - 通过（passed）',
+    '   - 部分通过并重估（passed_with_reestimate，需用户填写 reestimateItems）',
+    '   - 驳回并回滚（rejected，需确认 rollbackTo）',
+    '3. 用户选择后，由你写入新的 docs/gates/${nodeId}-<verdict>-<YYYYMMDD-HHmmss>.json，并追加 docs/audit/events.jsonl；',
+    '4. 若裁决为 rejected：按 rollbackTo 更新 docs/state.md 断点；若项目已推进到后续步骤，必须按 SPEC-03 偏差路由标记下游产物 stale/回滚，禁止只改门禁文件；',
+    '5. 若 passed_with_reestimate：保留重估项，并在下游节点关闭前阻止进入执行/交付；',
+    '6. 外壳不写 verdict，裁决结果由你落盘。',
+  ].join('\n')
+  // 3. followup 投结构化请求（发起裁决才 followup——打开主会话不 followup）
+  try {
+    await agent.followup(createUserMessage({
+      content: [{ type: 'text', text: prompt }],
+      source: { kind: 'user' },
+    }))
+  } catch (e) {
+    return { ok: false, code: 'write-failed', message: `followup 投裁决请求失败：${String(e?.message ?? e).slice(0, 120)}` }
+  }
+  // 4. flush（持久化）
+  try {
+    await ctx.sessions?.flush?.(agent.session)
+  } catch (e) {
+    return { ok: false, code: 'write-failed', message: `sessions.flush 失败：${String(e?.message ?? e).slice(0, 120)}` }
+  }
+  return { ok: true, data: { sessionId, nodeId: String(nodeId), followupSent: true } }
 }
 
 /** openNodeSession（v2.4 语义改为 openMainSession——节点不是会话；

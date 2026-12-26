@@ -127,7 +127,17 @@ export async function readGates(ctx, projectPath) {
   }
   // 同 step 多次裁决取最新（decidedAt ISO 字符串可排序——团队评审：目录顺序取旧是 bug）
   gates.sort((a, b) => String(a.decidedAt ?? '').localeCompare(String(b.decidedAt ?? '')))
-  return { ok: true, data: { gates }, missing }
+  // 9.3-B4：同 nodeId 去重（保留最新——排序后第一个）；派生阻塞字段
+  const latestByNode = new Map()
+  for (const g of gates) {
+    if (!latestByNode.has(g.nodeId)) latestByNode.set(g.nodeId, g)
+  }
+  const deduped = [...latestByNode.values()]
+  for (const g of deduped) {
+    g.isBlocking = g.status === 'rejected'
+    g.needsReestimate = g.status === 'passed_with_reestimate'
+  }
+  return { ok: true, data: { gates: deduped }, missing }
 }
 
 /** listProjects：注册表 + 每项目 state 摘要（T1.3 列表视图模型）。 */

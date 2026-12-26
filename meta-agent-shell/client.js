@@ -1165,34 +1165,47 @@ window.__ModuleLoader__.load({
             },
               `待重估项：${currentGate.reestimate.join('；')}`),
           h('button', {
-              onClick: () => {
-                // 发起裁决会话（PRD §7.4——外壳只回显、只发起；裁决在会话内
-                // ask_user_question——同一 openNodeSession 通道，nodeId 指向当前步；
-                // 可见反馈不静默）
+            onClick: () => {
+                // 9.3 发起裁决——外壳只发起不裁决：向主会话 followup 结构化裁决
+                // 请求（agent 用 ask_user_question 弹三态选择，用户选择后 agent 落盘
+                // verdict——外壳不写）。回看态（effectiveStep < hero.nodeStep）先确认
+                // 下游影响（重裁决触发回滚/产物失效）
+                const isReviewingPast = effectiveStep != null && hero?.nodeStep != null &&
+                  Number(effectiveStep) < Number(hero.nodeStep)
+                if (isReviewingPast && !window.confirm(
+                  `项目已推进到步骤 ${hero.nodeStep}。对步骤 ${effectiveStep} 重新裁决可能触发回滚/下游产物失效，确认发起？`
+                )) return
                 setGateState('准备中'); setGateMsg(null)
-                callHost('openMainSession', { projectPath: project.path })
-                  .then((r) => {
-                    const payload = r?.value ?? r
-                    if (payload?.ok) {
-                      // 真跳转（同打开主会话——裁决在主会话内发起）——prop 传入
-                      try {
-                        navigateToSession?.(payload.data.sessionId)
-                        setGateState('已跳转'); setGateMsg(`主会话 ${payload.data.sessionId}——已跳转；在主会话内对该节点发起裁决（ask_user_question）`)
-                      } catch (e) {
-                        setGateState('已定位'); setGateMsg(`主会话 ${payload.data.sessionId}——导航失败，请在侧栏手动找并发起裁决`)
-                      }
-                    } else {
-                      setGateState('未定位'); setGateMsg(payload?.message ?? '主会话未找到')
+                callHost('startGateAdjudication', {
+                  projectPath: project.path,
+                  nodeId: effectiveStep,
+                  gateStatus: currentGate?.status,
+                  gateReason: currentGate?.reason ?? '',
+                  reestimateItems: currentGate?.reestimate ?? [],
+                  rollbackTo: currentGate?.rollbackTo ?? null,
+                }).then((r) => {
+                  const payload = r?.value ?? r
+                  if (payload?.ok) {
+                    // 真跳转（裁决请求已发——agent 在主会话弹 ask_user_question）
+                    try {
+                      navigateToSession?.(payload.data.sessionId)
+                      setGateState('已发送'); setGateMsg(`已向主会话发送裁决请求（步骤 ${effectiveStep} 门禁）`)
+                    } catch (e) {
+                      setGateState('已发送'); setGateMsg(`已发送裁决请求，但导航失败：${String(e?.message ?? e).slice(0, 60)}`)
                     }
-                  })
-                  .catch((e) => { setGateState('未定位'); setGateMsg(String(e?.message ?? e)) })
-              },
+                  } else {
+                    setGateState('未发送'); setGateMsg(payload?.message ?? '裁决请求发送失败')
+                  }
+                }).catch((e) => {
+                  setGateState('未发送'); setGateMsg(String(e?.message ?? e))
+                })
+            },
               disabled: gateState === '准备中',
               style: {
                 marginTop: T.space.lg, padding: `${T.space.sm}px ${T.space.lg}px`, borderRadius: T.radius.md, cursor: 'pointer',
                 background: T.color.primary, color: '#fff', border: 'none', ...T.font.node,
               },
-          }, '发起裁决→'))
+          }, gateState === '准备中' ? '发送中…' : '发起裁决→'))
         : null
 
       return h('div', null,
@@ -1223,10 +1236,13 @@ window.__ModuleLoader__.load({
                     borderBottom: `1px solid ${T.color.border}`,
                   },
                 },
-                  h('span', null,
-                    h('strong', { style: { marginRight: T.space.xs } }, `${g.nodeId} 门禁`),
-                    h('span', { style: { color: g.status === 'rejected' ? T.color.red : T.color.amber } },
-                      g.status === 'rejected' ? '驳回' : '部分通过（待重估）')),
+                h('div', null,
+                  h('strong', { style: { marginRight: T.space.xs } }, `${g.nodeId} 门禁`),
+                  h('span', { style: { color: g.status === 'rejected' ? T.color.red : T.color.amber } },
+                    g.status === 'rejected' ? '驳回' : '部分通过（待重估）'),
+                  (g.reestimate ?? []).length > 0 && h('div', {
+                    style: { ...T.font.caption, color: T.color.muted, marginTop: T.space.xs },
+                  }, `待重估项：${g.reestimate.join('；')}`)),
                   h('button', {
                     onClick: () => setSelectedStep(g.nodeId),
                     style: {
