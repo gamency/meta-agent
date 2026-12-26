@@ -141,6 +141,9 @@ export function parseState({ text, exists, context = {} } = {}) {
   }
   const nodes = []
   const missing = []
+  // 10.2：步骤唯一性校验——同一 step 出现两次 → parse-failed（不静默渲染重复节点）
+  const seen = new Map() // step -> 首次出现行原文
+  const duplicates = []
   const typeDisabled = new Set(context.typeDisabledSteps ?? [])
   const skippedOptional = new Set(context.skippedOptionalSteps ?? [])
   for (const line of lines.slice(tableStart + 1)) { // 表头之后
@@ -157,6 +160,12 @@ export function parseState({ text, exists, context = {} } = {}) {
       continue
     }
     const step = Number(m[1])
+    // 10.2：唯一性校验——重复 step → parse-failed（数据源错误，不静默去重）
+    if (seen.has(step)) {
+      duplicates.push({ step, first: seen.get(step), duplicate: line })
+      continue // 重复行不入 nodes（防 3/7 假进度）
+    }
+    seen.set(step, line)
     const twoState = toTwoState(c[1])
     if (twoState === null) {
       // 状态列值无法识别（派生态误写入等）——记 field-missing 归因，节点兜底渲染
@@ -176,6 +185,14 @@ export function parseState({ text, exists, context = {} } = {}) {
   for (const n of nodes) n.fiveState = toFiveState(n, context)
   if (nodes.length === 0) {
     return fail('parse-failed', '表格无数据行', [])
+  }
+  // 10.2：重复步骤 → parse-failed（不静默渲染——数据源错误诚实报错）
+  if (duplicates.length > 0) {
+    return fail(
+      'parse-failed',
+      `state.md 步骤重复：${duplicates.map((d) => `step ${d.step}`).join('、')}；每步必须唯一`,
+      missing,
+    )
   }
   const groups = (context.groups ?? DEFAULT_GROUPS).map((g) => {
     const agg = aggregateGroup(g, nodes)

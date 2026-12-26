@@ -36,6 +36,100 @@ const ASSETS = [
   { key: 'intake', step: 0, relPath: 'docs/intake/intake-report.md', detail: true },
 ]
 
+/** parseTaskYaml（10.3：任务包 task.yaml 简单行解析——S1-1 样本契约，不引依赖）。 */
+function parseTaskYaml(text) {
+  const out = {
+    story: null, feature: null, aggregate: null, behaviorFamily: null,
+    validation_point: {}, whitelist: [], dod: [],
+  }
+  let section = null
+  for (const raw of String(text ?? '').split('\n')) {
+    const line = raw.trim()
+    if (!line || line.startsWith('#')) continue
+    if (line === 'whitelist:') { section = 'whitelist'; continue }
+    if (line === 'dod:') { section = 'dod'; continue }
+    if (line === 'validation_point:') { section = 'validation_point'; continue }
+    if (/^-\s+/.test(line)) {
+      const val = line.replace(/^-\s+/, '')
+      if (section === 'whitelist') out.whitelist.push(val)
+      else if (section === 'dod') out.dod.push(val)
+      continue
+    }
+    const m = line.match(/^([A-Za-z_]+):\s*(.*)$/)
+    if (!m) continue
+    const [, key, val] = m
+    if (section === 'validation_point' && key !== 'validation_point') {
+      out.validation_point[key] = val
+    } else if (key === 'validation_point') {
+      section = 'validation_point'
+    } else {
+      out[key] = val
+      section = null
+    }
+  }
+  return out
+}
+
+/** readExecutionDetails（10.3：执行段资产——tasks 下 task.yaml 与 report.md、
+ * reviews 报告、epic）。缺件 exists:false 表达，missing 只放非 not-generated 错误。 */
+async function readExecutionDetails(readers, projectPath) {
+  const { ctx, readAsset, listDir } = readers
+  const out = {
+    tasksExists: false,
+    tasks: [],
+    review: { exists: false, text: '' },
+    epic: { exists: false, text: '' },
+    missing: [],
+  }
+  // epic（可选——存在则展示）
+  const epic = await readAsset(ctx, projectPath, 'docs/backlog/epic-E1.md')
+  if (epic.ok) out.epic = { exists: true, text: epic.data.text }
+  else if (epic.code !== 'not-generated') {
+    out.missing.push({ code: epic.code, field: 'docs/backlog/epic-E1.md', detail: epic.message })
+  }
+  // review（step 11 主证据）
+  const review = await readAsset(ctx, projectPath, 'docs/reviews/ddd-consistency-report.md')
+  if (review.ok) out.review = { exists: true, text: review.data.text }
+  else if (review.code !== 'not-generated') {
+    out.missing.push({ code: review.code, field: 'docs/reviews/ddd-consistency-report.md', detail: review.message })
+  }
+  // tasks 目录
+  const listing = await listDir(ctx, projectPath, 'docs/backlog/tasks')
+  if (!listing.ok) {
+    if (listing.code !== 'not-generated') {
+      out.missing.push({ code: listing.code, field: 'docs/backlog/tasks', detail: listing.message })
+    }
+    return out
+  }
+  out.tasksExists = true
+  const names = (listing.data.files ?? []).filter((f) => /^[^/]+$/.test(f)) // 只取目录条目
+  for (const name of names) {
+    const taskPath = `docs/backlog/tasks/${name}/task.yaml`
+    const reportPath = `docs/backlog/tasks/${name}/report.md`
+    const taskEnv = await readAsset(ctx, projectPath, taskPath)
+    // 无 task.yaml 的条目跳过（tasks 根下可能混有文件）
+    if (!taskEnv.ok && taskEnv.code === 'not-generated') continue
+    const reportEnv = await readAsset(ctx, projectPath, reportPath)
+    out.tasks.push({
+      id: name,
+      taskExists: taskEnv.ok,
+      task: taskEnv.ok ? parseTaskYaml(taskEnv.data.text) : null,
+      taskText: taskEnv.ok ? taskEnv.data.text : null,
+      report: reportEnv.ok
+        ? { exists: true, text: reportEnv.data.text }
+        : { exists: false, text: '' },
+    })
+    if (!taskEnv.ok) {
+      out.missing.push({ code: taskEnv.code, field: taskPath, detail: taskEnv.message })
+    }
+    if (!reportEnv.ok && reportEnv.code !== 'not-generated') {
+      out.missing.push({ code: reportEnv.code, field: reportPath, detail: reportEnv.message })
+    }
+  }
+  out.tasks.sort((a, b) => a.id.localeCompare(b.id))
+  return out
+}
+
 /**
  * 缺失归因分类（§3.4 六类，业务上下文类由 M5 判）：
  * 步序 > currentStep → not-reached；方法论开关显式关闭 → skipped-optional；
@@ -90,6 +184,9 @@ export async function readProjectView({ projectPath, readers, context = {}, crea
     }
   }
   const ctx = readers.ctx
+
+  // 10.3：执行段资产并行（与 ASSETS 同时发起——不串行阻塞）
+  const executionPromise = readExecutionDetails(readers, projectPath)
 
   // 并行读（§3.1 单项目多文件并行）+ 部分失败归因
   const settled = await Promise.allSettled(
@@ -198,6 +295,12 @@ export async function readProjectView({ projectPath, readers, context = {}, crea
     }
     if (asset.key === 'state') stateOk = parsed.ok
   }
+
+  // 10.3：挂载执行段（stateOk 检查之前——state 失败也可见执行段归因）
+  const execution = await executionPromise
+  parts.details = parts.details ?? {}
+  parts.details.execution = execution
+  if (execution.missing?.length) missing.push(...execution.missing)
 
   if (!stateOk) {
     // state 是进度数据源：不可解析 → 项目级失败信封（视图渲染空态 + 归因）

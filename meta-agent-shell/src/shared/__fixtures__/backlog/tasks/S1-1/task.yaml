@@ -1,0 +1,13 @@
+story: S1-1
+feature: F-01
+aggregate: PriceItem
+behaviorFamily: maintenance
+validation_point:
+  kind: backend
+  entry: POST /admin/items
+  assertion: catalog_item 行新增/更新
+whitelist:
+  - server/api/admin.py
+dod:
+  - all tests green
+  - invariants C1-C3 have assertions

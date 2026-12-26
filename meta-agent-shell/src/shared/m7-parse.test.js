@@ -96,6 +96,26 @@ test('畸形输入不抛：空文件 / 空文本 / 非文本', () => {
   assert.equal(r.code, 'parse-failed')
 })
 
+test('state.md 步骤重复 → parse-failed（10.2 唯一性校验——每步必须唯一）', () => {
+  // 主会话推进时重复追加「⏳ 未开始」行——12/13 各出现两次（Step 10.1 实证）
+  const md = [
+    '| 阶段 | 状态 | 断点 | 证据 |',
+    '|---|---|---|---|',
+    '| 10 执行 | ✅ 完成 | — | docs/x |',
+    '| 12 构建部署 | ✅ 完成 | — | docs/y |',
+    '| 13 交付验收 | 🔄 进行中 | 断点 | docs/z |',
+    '| 12 构建部署 | ⏳ 未开始 | — | — |', // 重复 12
+    '| 13 交付验收 | ⏳ 未开始 | — | — |', // 重复 13
+    '| 14 反馈回流 | ⏳ 未开始 | — | — |',
+  ].join('\n')
+  const r = parseState({ text: md, exists: true, context: {} })
+  assert.equal(r.ok, false)
+  assert.equal(r.code, 'parse-failed')
+  assert.match(r.detail, /步骤重复/)
+  assert.match(r.detail, /step 12/)
+  assert.match(r.detail, /step 13/)
+})
+
 test('组聚合：驳回>进行中>未开始>完成', () => {
   const md = [
     '| 阶段 | 状态 | 断点 | 证据 |',

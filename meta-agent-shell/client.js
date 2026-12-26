@@ -649,6 +649,14 @@ window.__ModuleLoader__.load({
       const hero = heroFrom(data)
       const groups = data?.groups ?? []
       const nodes = data?.nodes ?? []
+      // 10.2：防御性去重（parser 已拦截——这里只防 UI 画两遍，不掩盖数据源错误）
+      const seenSteps = new Set()
+      const uniqueNodes = nodes.filter((n) => {
+        if (seenSteps.has(n.step)) return false
+        seenSteps.add(n.step)
+        return true
+      })
+      const nodesDuplicate = nodes.length > uniqueNodes.length
       // effectiveStep：回看态——selectedStep 优先（点过子节点），否则当前步
       const effectiveStep = selectedStep ?? hero?.nodeStep
       // effectiveExpanded：组折叠——expandedGroup 优先（点过组），否则 selectedStep 所在组 > 当前组
@@ -764,7 +772,7 @@ window.__ModuleLoader__.load({
       // 展开组的子节点横排条（W1）
       const expandedGroupData = groups.find((g) => g.id === effectiveExpanded)
       const expandedOwnNodes = expandedGroupData
-        ? nodes.filter((n) => (expandedGroupData.stages ?? []).includes(n.step))
+        ? uniqueNodes.filter((n) => (expandedGroupData.stages ?? []).includes(n.step))
         : []
       const nodeRow = expandedGroupData && h('div', {
         style: {
@@ -897,7 +905,7 @@ window.__ModuleLoader__.load({
       }
 
       /** 详情区路由（按当前步——PRD=1/战术=5/hygiene=6，其他占位）。 */
-      function DetailRouter({ step, details, onEnterNodeDialog }) {
+      function DetailRouter({ step, node, details, onEnterNodeDialog }) {
         if (step === 1 && details?.prd) {
           // 未生成（exists:false）→ 琥珀「未生成」——不是「解析失败」（PRD §9 归因）
           if (details.prd.exists === false) {
@@ -1026,6 +1034,75 @@ window.__ModuleLoader__.load({
             )
           ))
         }
+        // 10.3 执行段详情（step 10–14 真实产物摘要——details.execution；
+        // 必须在 runs 分支之前，否则 10/11 命中 runs 显示「尚无 runs 记录」）
+        if (step >= 10 && step <= 14 && details?.execution) {
+          const ex = details.execution
+          const tasks = ex.tasks ?? []
+          const review = ex.review ?? { exists: false, text: '' }
+          const preStyle = {
+            ...T.font.caption, color: T.color.text, whiteSpace: 'pre-wrap',
+            maxHeight: 220, overflowY: 'auto', background: T.color.surfaceSecondary,
+            padding: T.space.sm, borderRadius: T.radius.md,
+          }
+          if (step === 10) {
+            if (!ex.tasksExists) return h('div', { style: amberStyle }, '执行任务清单未生成（docs/backlog/tasks 缺失）')
+            if (!tasks.length) return h('div', { style: amberStyle }, '执行任务清单为空')
+            return h('div', null,
+              tasks.map((t) => {
+                const task = t.task
+                return h('div', {
+                  key: t.id,
+                  style: { padding: T.space.sm, marginBottom: T.space.sm, borderRadius: T.radius.md,
+                    border: `1px solid ${T.color.border}`, background: T.color.surface },
+                },
+                  h('div', { style: T.font.node }, `${t.id}${task?.aggregate ? ` · ${task.aggregate}` : ''}`),
+                  task?.feature && h('div', { style: { ...T.font.caption, color: T.color.muted } }, `feature: ${task.feature}`),
+                  task?.validation_point && Object.keys(task.validation_point).length > 0 && h('div', { style: { ...T.font.caption, color: T.color.muted } },
+                    `验证点: ${task.validation_point.kind ?? '—'} / ${task.validation_point.entry ?? '—'}`),
+                  task?.dod?.length > 0 && h('div', { style: { ...T.font.caption, color: T.color.muted } },
+                    `DoD: ${task.dod.length} 项`),
+                  h('div', { style: { ...T.font.caption, color: t.report.exists ? T.color.success : T.color.amber } },
+                    t.report.exists ? 'report.md 已生成' : 'report.md 未生成')
+                )
+              }))
+          }
+          if (step === 11) {
+            if (!review.exists) return h('div', { style: amberStyle }, '质量门禁报告未生成（docs/reviews/ddd-consistency-report.md）')
+            return h('div', null,
+              h('div', { style: { ...T.font.node, marginBottom: T.space.xs } }, 'ddd-consistency-report.md'),
+              h('pre', { style: preStyle }, review.text.slice(0, 1600)))
+          }
+          if (step === 12) {
+            const evidence = node?.evidence
+            if (!evidence || evidence === '—') return h('div', { style: amberStyle }, '构建部署证据未生成（state.md 证据列为空）')
+            return h('div', null,
+              h('div', { style: T.font.node }, '构建部署摘要'),
+              h('div', { style: { ...T.font.body, color: T.color.text } }, `证据：${evidence}`),
+              h('div', { style: { ...T.font.caption, color: T.color.muted, marginTop: T.space.xs } },
+                '当前无独立构建产物文件；以 state.md 证据列为准（诚实口径，不假造文件）。'))
+          }
+          if (step === 13) {
+            const breakpoint = node?.breakpoint
+            return h('div', null,
+              breakpoint && h('div', { style: { ...T.font.body, marginBottom: T.space.sm } }, `当前断点：${breakpoint}`),
+              h('div', { style: { ...T.font.node, marginBottom: T.space.xs } }, '交付验收任务报告'),
+              tasks.length === 0
+                ? h('div', { style: amberStyle }, '任务报告未生成')
+                : tasks.map((t) => h('div', {
+                    key: t.id,
+                    style: { padding: `${T.space.xs}px 0`, borderBottom: `1px solid ${T.color.border}`, ...T.font.body },
+                  },
+                  `${t.id} · ${t.report.exists ? 'report 已生成' : 'report 未生成'}`)))
+          }
+          if (step === 14) {
+            if (node?.fiveState === 'not-started') {
+              return h('div', { style: { ...T.font.body, color: T.color.muted } }, '反馈回流未开始（state.md 标记 not-started）。')
+            }
+            return h('div', { style: { ...T.font.body, color: T.color.muted } },
+              node?.evidence && node.evidence !== '—' ? `反馈回流证据：${node.evidence}` : '反馈回流记录未生成。')
+          }
+        }
         // R6 节点对话区（交互流 v1 交互 5——runs.md 参与agent 列：subagent
         // 对话按钮；主会话节点 12/13/14 →「无 subagent——主会话执行」；无 runs
         // →「尚无会话」；降级：按钮 title 提示 subagent 位置——subagent 导航 API
@@ -1079,7 +1156,7 @@ window.__ModuleLoader__.load({
 
       // 详情区容器（切片 C：DetailRouter 按当前步路由——PRD/战术/hygiene）
       // W2：标题用选中节点数据（effectiveStep），不用 hero（当前步）数据
-      const selectedNode = nodes.find((n) => n.step === effectiveStep)
+      const selectedNode = uniqueNodes.find((n) => n.step === effectiveStep)
       // 回看态：effectiveStep ≠ hero.nodeStep 时显示「← 返回当前步」
       const detailArea = h('div', {
         style: {
@@ -1105,6 +1182,7 @@ window.__ModuleLoader__.load({
         // （navigateToSession 需要 sessionId——存储 openMainSession 返回的）
         h(DetailRouter, {
           step: effectiveStep,
+          node: selectedNode,
           details: data?.details ?? {},
           onEnterNodeDialog: (agent, nodeStep) => {
             // mainSessionId 依赖顺序（团队评审 #3）：用户直接点「进入节点对话」
@@ -1230,6 +1308,12 @@ window.__ModuleLoader__.load({
               background: T.color.surfaceSecondary, borderRadius: T.radius.sm,
               margin: `${T.space.sm}px ${T.space.md}px` },
           }, `门禁文件告警：${gatesMissing.map((m) => m.field ? `${m.code}(${m.field})` : m.code).join('、')}`),
+          // 10.2：state.md 节点重复归因（parser 已拦截——防御性提示修复数据源）
+          nodesDuplicate && h('div', {
+            style: { padding: T.space.sm, ...T.font.caption, color: T.color.red,
+              background: T.color.redBg, borderRadius: T.radius.sm,
+              margin: `${T.space.sm}px ${T.space.md}px` },
+          }, `state.md 节点重复（步骤 ${[...seenSteps].length} 个唯一 / ${nodes.length} 行）——请修复 docs/state.md，每步必须唯一`),
           heroCard,
           // 8.2 本项目待你决策（同源不同层：L1 跨项目全局 / 概览本项目）
           // 提取为独立变量——隔离渲染错误
