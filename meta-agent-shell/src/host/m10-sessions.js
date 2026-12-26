@@ -142,19 +142,18 @@ export async function createProjectSession(ctx, input = {}) {
 }
 
 /**
- * getOrResolveMainAgent：定位项目主会话并解析 agent handle（openMainSession /
- * startGateAdjudication 复用——不新建重复会话）。
- * @returns {ok:true, data:{agent, sessionId, workspaceId}} 或失败归因信封
+ * findMainSession：只找项目主会话 sessionId（打开会话用——不需要 agent handle）。
+ * 9.7：注册表 mainSessionId 优先（权威）；回退候选查找（同项目非 blank）；
+ * 多候选优先 session- 前缀（M9 实证主会话形态）；仍无法唯一确定 → 诚实失败，
+ * 绝不随便返回任务会话。
  */
-async function getOrResolveMainAgent(ctx, projectPath) {
+async function findMainSession(ctx, projectPath, preferredMainSessionId) {
   if (!projectPath) {
     return { ok: false, code: 'schema-rejected', message: 'projectPath 必填' }
   }
   if (!ctx?.sessionController?.list) {
-    // 9.5 小项 1：list 是读操作——不可用用读侧码（不是 write-failed）
     return { ok: false, code: 'read-failed', message: 'sessionController.list 不可用' }
   }
-  // 1. workspace 注册（幂等——createCanonical 查 entities Map 同 path 返回已有）
   let workspaceId = null
   try {
     if (ctx.workspaceRegistry?.create) {
@@ -164,48 +163,92 @@ async function getOrResolveMainAgent(ctx, projectPath) {
   } catch (e) {
     console.warn('[meta-agent-shell] workspaceRegistry.create 失败:', String(e?.message ?? e))
   }
-  // 2. 找项目主会话（cwd === projectPath 的非 blank 会话）
-  let mainSession = null
+  let items = []
   try {
     const listed = await ctx.sessionController.list({})
-    mainSession = (listed?.items ?? []).find((s) =>
-      (s.cwd === projectPath || (workspaceId && s.workspaceId === workspaceId)) && !s.blank) ?? null
+    items = listed?.items ?? []
   } catch (e) {
     return { ok: false, code: 'read-failed', message: `主会话查找失败：${String(e?.message ?? e).slice(0, 120)}` }
   }
-  if (!mainSession) {
+  const sidOf = (s) => s.sessionId ?? s.id
+  const norm = (p) => String(p ?? '').replace(/\/+$/, '')
+  const pick = (s) => ({ ok: true, data: { sessionId: sidOf(s), workspaceId, session: s } })
+
+  // 1) 注册表 mainSessionId 优先（权威）
+  if (preferredMainSessionId) {
+    const hit = items.find((s) => sidOf(s) === preferredMainSessionId)
+    if (hit) return pick(hit)
+    console.warn('[meta-agent-shell] mainSessionId 未在 list 中找到，回退候选查找:', preferredMainSessionId)
+  }
+
+  // 2) 回退：同项目非 blank 会话
+  const candidates = items.filter((s) =>
+    !s.blank && (norm(s.cwd) === norm(projectPath) || (workspaceId && s.workspaceId === workspaceId))
+  )
+  if (!candidates.length) {
     return {
       ok: false,
       code: 'not-generated',
       message: '项目主会话未找到——请先在项目列表「新建项目」（主会话随项目创建）；或主会话在侧栏 workspaces/项目名',
     }
   }
-  // 3. resolveAgent → agent handle（followup 需要 agent handle）
-  let agent = null
+  // 3) 只有一个候选 → 用它
+  if (candidates.length === 1) return pick(candidates[0])
+  // 4) 多候选：优先 session- 前缀（M9 实证主会话形态）
+  const prefixed = candidates.filter((s) => String(sidOf(s)).startsWith('session-'))
+  if (prefixed.length === 1) return pick(prefixed[0])
+  // 5) 仍无法唯一确定 → 诚实失败，绝不随便返回任务会话
+  return {
+    ok: false,
+    code: 'read-failed',
+    message: `主会话无法唯一确定（候选 ${candidates.length} 个：${candidates.slice(0, 3).map(sidOf).join('、')}）——请从侧栏 Workspaces/${projectPath.split('/').pop()} 打开，或检查注册表 mainSessionId`,
+  }
+}
+
+/**
+ * getOrResolveMainAgent：定位项目主会话并解析 agent handle
+ * （startGateAdjudication 复用——打开会话不需要 agent handle，裁决 followup 才需要）。
+ */
+async function getOrResolveMainAgent(ctx, projectPath, preferredMainSessionId) {
+  const foundSession = await findMainSession(ctx, projectPath, preferredMainSessionId)
+  if (!foundSession.ok) return foundSession
+  const { sessionId, workspaceId } = foundSession.data
+  if (!ctx.sessionController?.resolveAgent) {
+    return { ok: false, code: 'read-failed', message: 'sessionController.resolveAgent 不可用' }
+  }
+  let found
   try {
-    if (!ctx.sessionController?.resolveAgent) {
-      // 9.5 小项 1：resolveAgent 是读操作——不可用用读侧码
-      return { ok: false, code: 'read-failed', message: 'sessionController.resolveAgent 不可用' }
-    }
-    const found = await ctx.sessionController.resolveAgent(mainSession.sessionId)
-    agent = found && !('error' in found) ? found.agent : null
+    found = await ctx.sessionController.resolveAgent(sessionId)
   } catch (e) {
     return { ok: false, code: 'read-failed', message: `resolveAgent 失败：${String(e?.message ?? e).slice(0, 120)}` }
   }
-  if (!agent) {
-    return { ok: false, code: 'read-failed', message: '无法获取 agent handle（主会话）' }
+  if (found && 'error' in found) {
+    return {
+      ok: false,
+      code: 'read-failed',
+      message: `主会话 ${sessionId} 存在但 agent 未激活：${String(found.error ?? '').slice(0, 120)}——请先点「打开主会话」进入会话页激活后，再发起裁决`,
+    }
   }
-  return { ok: true, data: { agent, sessionId: mainSession.sessionId, workspaceId } }
+  const agent = found?.agent ?? null
+  if (!agent) {
+    return {
+      ok: false,
+      code: 'read-failed',
+      message: `主会话 ${sessionId} 存在但无法获取 agent handle（agent 未激活）——请先打开主会话页面后重试`,
+    }
+  }
+  return { ok: true, data: { agent, sessionId, workspaceId } }
 }
 
 /**
  * openMainSession：打开项目主会话（v2.4——不创建、不 followup）。
+ * 9.6：只用 findMainSession（sessionId 导航）——不依赖 resolveAgent
+ * （主会话 agent 未激活时打开会话仍应成功）。
  */
 export async function openMainSession(ctx, input = {}) {
-  const r = await getOrResolveMainAgent(ctx, input?.projectPath)
+  const r = await findMainSession(ctx, input?.projectPath, input?.mainSessionId)
   if (!r.ok) return r
-  const { agent, sessionId, workspaceId } = r.data
-  return { ok: true, data: { sessionId, resumed: true, workspaceId } }
+  return { ok: true, data: { sessionId: r.data.sessionId, resumed: true, workspaceId: r.data.workspaceId } }
 }
 
 /**
@@ -219,8 +262,8 @@ export async function startGateAdjudication(ctx, input = {}) {
   if (!projectPath || nodeId == null) {
     return { ok: false, code: 'field-missing', message: 'projectPath/nodeId 必填' }
   }
-  // 1. 取主会话 agent（复用——不新建重复会话）
-  const r = await getOrResolveMainAgent(ctx, projectPath)
+  // 1. 取主会话 agent（复用——不新建重复会话；9.7：优先注册表 mainSessionId）
+  const r = await getOrResolveMainAgent(ctx, projectPath, input?.mainSessionId)
   if (!r.ok || !r.data?.agent) return r
   const { agent, sessionId } = r.data
   // 2. 结构化裁决请求（不是让用户手打——契约漂移血泪教训）
@@ -266,6 +309,41 @@ export async function startGateAdjudication(ctx, input = {}) {
     return { ok: false, code: 'write-failed', message: `sessions.flush 失败：${String(e?.message ?? e).slice(0, 120)}` }
   }
   return { ok: true, data: { sessionId, nodeId: String(nodeId), followupSent: true } }
+}
+
+/**
+ * listProjectSessions（10.5：项目会话列表——任务会话映射数据源）。
+ * 复用 workspace 注册 + sessionController.list 过滤——返回同项目非 blank 会话
+ * （排除主会话由调用方按 mainSessionId 过滤）。
+ */
+export async function listProjectSessions(ctx, projectPath) {
+  if (!projectPath) {
+    return { ok: false, code: 'schema-rejected', message: 'projectPath 必填' }
+  }
+  if (!ctx?.sessionController?.list) {
+    return { ok: false, code: 'read-failed', message: 'sessionController.list 不可用' }
+  }
+  let workspaceId = null
+  try {
+    if (ctx.workspaceRegistry?.create) {
+      const ws = await ctx.workspaceRegistry.create(projectPath, projectPath.split('/').pop())
+      workspaceId = ws?.id ?? ws?.workspaceId ?? null
+    }
+  } catch (e) {
+    console.warn('[meta-agent-shell] workspaceRegistry.create 失败:', String(e?.message ?? e))
+  }
+  let items = []
+  try {
+    const listed = await ctx.sessionController.list({})
+    items = listed?.items ?? []
+  } catch (e) {
+    return { ok: false, code: 'read-failed', message: `会话列表读取失败：${String(e?.message ?? e).slice(0, 120)}` }
+  }
+  const norm = (p) => String(p ?? '').replace(/\/+$/, '')
+  const sessions = items.filter((s) =>
+    !s.blank && (norm(s.cwd) === norm(projectPath) || (workspaceId && s.workspaceId === workspaceId))
+  )
+  return { ok: true, data: { items: sessions, workspaceId } }
 }
 
 /** openNodeSession（v2.4 语义改为 openMainSession——节点不是会话；

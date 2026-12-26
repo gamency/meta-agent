@@ -92,6 +92,7 @@ class ShellApi extends TypertRemoteService {
     const { readAsset } = await import('./src/host/host-read.js')
     const { readConfig } = await import('./src/host/host-read.js')
     const { listDir } = await import('./src/host/host-read.js')
+    const { listProjectSessions } = await import('./src/host/m10-sessions.js')
     const ctx = this.ctx
     const readers = {
       ctx, // M5 契约：readers.ctx 是 Host 真 ctx（T2.4 真机：漏了→readers.ctx undefined
@@ -99,8 +100,9 @@ class ShellApi extends TypertRemoteService {
       readAsset: (c, p, rel) => readAsset(c, p, rel),
       readConfig: (c, p) => readConfig(c, p),
       listDir: (c, p, dir) => listDir(c, p, dir),
+      listProjectSessions: (c, p) => listProjectSessions(c, p), // 10.5：任务会话映射
     }
-    return rpc({ projectPath: input?.projectPath, readers, context: { currentStep: input?.currentStep } })
+    return rpc({ projectPath: input?.projectPath, readers, context: { currentStep: input?.currentStep, mainSessionId: input?.mainSessionId } })
   }
 
   /**

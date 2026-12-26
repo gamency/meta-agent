@@ -6,7 +6,7 @@
  */
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { createProjectSession, openMainSession } from './m10-sessions.js'
+import { createProjectSession, openMainSession, startGateAdjudication } from './m10-sessions.js'
 
 /** 假 ctx（created/agent 可控；各步可抛错模拟失败）。 */
 function fakeCtx({ createThrow, resolveThrow, noAgent, followupThrow, flushThrow } = {}) {
@@ -113,11 +113,11 @@ test('createProjectSession：create 返回无 sessionId → write-failed（写�
   assert.equal(r.code, 'write-failed') // create 写操作返回不合契约——写侧码
 })
 
-test('openMainSession：找项目主会话（v2.4——跳主会话，不创建/不 followup）', async () => {
+test('openMainSession：找项目主会话（9.6——只用 sessionId，不依赖 resolveAgent）', async () => {
   const ctx = {
     sessionController: {
       list: async () => ({ items: [{ sessionId: 'sess-main', cwd: '/w/p', blank: false, running: false }] }),
-      resolveAgent: async () => ({ agent: { followup: async () => {}, session: { id: 'sess-main' } } }),
+      // 无 resolveAgent——打开会话不需要 agent handle（9.6 解耦回归防护）
     },
     workspaceRegistry: { create: async () => ({ id: 'ws-1' }) },
   }
@@ -126,6 +126,65 @@ test('openMainSession：找项目主会话（v2.4——跳主会话，不创建/
   assert.equal(r.data.sessionId, 'sess-main')
   assert.equal(r.data.resumed, true) // 复用主会话
   assert.equal(r.data.workspaceId, 'ws-1') // workspace 注册
+})
+
+test('openMainSession：resolveAgent 返回 error（agent 未激活）→ 仍成功（打开会话不依赖 agent）', async () => {
+  const ctx = {
+    sessionController: {
+      list: async () => ({ items: [{ sessionId: 'sess-main', cwd: '/w/p', blank: false }] }),
+      resolveAgent: async () => ({ error: 'agent not active' }), // 主会话存在但 agent 未激活
+    },
+    workspaceRegistry: { create: async () => ({ id: 'ws-1' }) },
+  }
+  const r = await openMainSession(ctx, { projectPath: '/w/p' })
+  assert.equal(r.ok, true) // 打开会话成功——不因 resolveAgent 失败而报错
+  assert.equal(r.data.sessionId, 'sess-main')
+})
+
+test('startGateAdjudication：agent 未激活 → read-failed 明确归因（先打开主会话再裁决）', async () => {
+  const ctx = {
+    sessionController: {
+      list: async () => ({ items: [{ sessionId: 'sess-main', cwd: '/w/p', blank: false }] }),
+      resolveAgent: async () => ({ error: 'agent not active' }),
+    },
+    workspaceRegistry: { create: async () => ({ id: 'ws-1' }) },
+  }
+  const r = await startGateAdjudication(ctx, { projectPath: '/w/p', nodeId: 5 })
+  assert.equal(r.ok, false)
+  assert.equal(r.code, 'read-failed')
+  assert.match(r.message, /agent 未激活/)
+  assert.match(r.message, /打开主会话/)
+})
+
+test('openMainSession：注册表 mainSessionId 优先（9.7——不跳任务会话）', async () => {
+  const ctx = {
+    sessionController: {
+      list: async () => ({ items: [
+        { sessionId: 'session-main', cwd: '/w/p', blank: false }, // 主会话（session- 前缀）
+        { sessionId: 'uuid-task-1', cwd: '/w/p', blank: false }, // 任务会话（不应被当主会话）
+      ] }),
+    },
+    workspaceRegistry: { create: async () => ({ id: 'ws-1' }) },
+  }
+  const r = await openMainSession(ctx, { projectPath: '/w/p', mainSessionId: 'session-main' })
+  assert.equal(r.ok, true)
+  assert.equal(r.data.sessionId, 'session-main') // 注册表优先——不是 uuid-task-1
+})
+
+test('openMainSession：无 mainSessionId 多候选无 session- 前缀 → read-failed（诚实，不随便选）', async () => {
+  const ctx = {
+    sessionController: {
+      list: async () => ({ items: [
+        { sessionId: 'uuid-a', cwd: '/w/p', blank: false },
+        { sessionId: 'uuid-b', cwd: '/w/p', blank: false },
+      ] }),
+    },
+    workspaceRegistry: { create: async () => ({ id: 'ws-1' }) },
+  }
+  const r = await openMainSession(ctx, { projectPath: '/w/p' })
+  assert.equal(r.ok, false)
+  assert.equal(r.code, 'read-failed')
+  assert.match(r.message, /主会话无法唯一确定/)
 })
 
 test('openMainSession：无主会话 → not-generated 诚实提示（不静默创建）', async () => {

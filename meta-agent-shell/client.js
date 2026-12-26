@@ -146,6 +146,7 @@ window.__ModuleLoader__.load({
         createdAt: p.createdAt ?? null,
         completedAt: p.completedAt ?? null,
         lastDelivered: p.lastDelivered ?? null,
+        mainSessionId: p.mainSessionId ?? null, // 9.7：注册表主会话——打开主会话优先用它
       }
     }
 
@@ -321,7 +322,7 @@ window.__ModuleLoader__.load({
             const pct = c.progress.total > 0 ? Math.round((c.progress.done / c.progress.total) * 100) : 0
             return h('div', {
               key: c.id,
-              onClick: () => onSelect?.({ path: c.path, name: c.name, currentStep: c.badge.step, state: c.badge.state }),
+              onClick: () => onSelect?.({ path: c.path, name: c.name, currentStep: c.badge.step, state: c.badge.state, mainSessionId: c.mainSessionId, createdAt: c.createdAt }),
               style: {
                 padding: T.space.lg, marginBottom: T.space.md, borderRadius: T.radius.lg, cursor: 'pointer',
                 border: `1px solid ${T.color.border}`,
@@ -549,7 +550,7 @@ window.__ModuleLoader__.load({
       const [envelope, setEnvelope] = React.useState(null)
       React.useEffect(() => {
         let cancelled = false
-        callHost('readProjectView', { projectPath: project.path, currentStep: project.currentStep, createdAt: project.createdAt })
+        callHost('readProjectView', { projectPath: project.path, currentStep: project.currentStep, createdAt: project.createdAt, mainSessionId: project.mainSessionId })
           .then((r) => {
             if (cancelled) return
             const payload = r?.value ?? r
@@ -701,7 +702,7 @@ window.__ModuleLoader__.load({
               // 打开主会话（v2.4——「打开会话」= 跳主会话，不创建、不 followup：
               // 节点 ≠ 会话；主会话恒在；可见反馈）
               setOpenState('查找中'); setOpenMsg(null)
-              callHost('openMainSession', { projectPath: project.path })
+              callHost('openMainSession', { projectPath: project.path, mainSessionId: project.mainSessionId })
                 .then((r) => {
                   const payload = r?.value ?? r
                   if (payload?.ok) {
@@ -905,7 +906,7 @@ window.__ModuleLoader__.load({
       }
 
       /** 详情区路由（按当前步——PRD=1/战术=5/hygiene=6，其他占位）。 */
-      function DetailRouter({ step, node, details, onEnterNodeDialog }) {
+      function DetailRouter({ step, node, details, onEnterNodeDialog, onOpenSession }) {
         if (step === 1 && details?.prd) {
           // 未生成（exists:false）→ 琥珀「未生成」——不是「解析失败」（PRD §9 归因）
           if (details.prd.exists === false) {
@@ -1048,9 +1049,12 @@ window.__ModuleLoader__.load({
           if (step === 10) {
             if (!ex.tasksExists) return h('div', { style: amberStyle }, '执行任务清单未生成（docs/backlog/tasks 缺失）')
             if (!tasks.length) return h('div', { style: amberStyle }, '执行任务清单为空')
+            // 10.5：任务会话映射（runs.md story 目录 → 会话 label——有匹配才显示按钮）
+            const taskSessions = details.taskSessions ?? { byStory: {} }
             return h('div', null,
               tasks.map((t) => {
                 const task = t.task
+                const matchedSessions = taskSessions.byStory?.[t.id] ?? []
                 return h('div', {
                   key: t.id,
                   style: { padding: T.space.sm, marginBottom: T.space.sm, borderRadius: T.radius.md,
@@ -1063,15 +1067,35 @@ window.__ModuleLoader__.load({
                   task?.dod?.length > 0 && h('div', { style: { ...T.font.caption, color: T.color.muted } },
                     `DoD: ${task.dod.length} 项`),
                   h('div', { style: { ...T.font.caption, color: t.report.exists ? T.color.success : T.color.amber } },
-                    t.report.exists ? 'report.md 已生成' : 'report.md 未生成')
+                    t.report.exists ? 'report.md 已生成' : 'report.md 未生成'),
+                  // 10.5：进入任务会话（story ID 匹配才显示——诚实）
+                  matchedSessions.length > 0 && h('button', {
+                    onClick: () => onOpenSession?.(matchedSessions[0].sessionId),
+                    style: {
+                      marginTop: T.space.xs, padding: `${T.space.xs}px ${T.space.sm}px`,
+                      borderRadius: T.radius.sm, cursor: 'pointer',
+                      background: T.color.primary, color: '#fff', border: 'none', ...T.font.caption,
+                    },
+                  }, `进入任务会话（${matchedSessions[0].label}）`)
                 )
               }))
           }
           if (step === 11) {
             if (!review.exists) return h('div', { style: amberStyle }, '质量门禁报告未生成（docs/reviews/ddd-consistency-report.md）')
+            // 10.5：DDD 一致性校验会话（label 含「DDD 一致性校验」——unmatched 里找）
+            const taskSessions = details.taskSessions ?? { byStory: {}, unmatched: [] }
+            const dddSession = (taskSessions.unmatched ?? []).find((s) => /DDD 一致性校验/.test(s.label))
             return h('div', null,
               h('div', { style: { ...T.font.node, marginBottom: T.space.xs } }, 'ddd-consistency-report.md'),
-              h('pre', { style: preStyle }, review.text.slice(0, 1600)))
+              h('pre', { style: preStyle }, review.text.slice(0, 1600)),
+              dddSession && h('button', {
+                onClick: () => onOpenSession?.(dddSession.sessionId),
+                style: {
+                  marginTop: T.space.sm, padding: `${T.space.xs}px ${T.space.sm}px`,
+                  borderRadius: T.radius.sm, cursor: 'pointer',
+                  background: T.color.primary, color: '#fff', border: 'none', ...T.font.caption,
+                },
+              }, `进入任务会话（${dddSession.label}）`))
           }
           if (step === 12) {
             const evidence = node?.evidence
@@ -1184,6 +1208,7 @@ window.__ModuleLoader__.load({
           step: effectiveStep,
           node: selectedNode,
           details: data?.details ?? {},
+          onOpenSession: (sid) => navigateToSession?.(sid), // 10.5：跳任务会话
           onEnterNodeDialog: (agent, nodeStep) => {
             // mainSessionId 依赖顺序（团队评审 #3）：用户直接点「进入节点对话」
             // （runs 按钮）时 mainSessionId 是 null——先调 openMainSession 拿
@@ -1198,7 +1223,7 @@ window.__ModuleLoader__.load({
             } else {
               // 没 mainSessionId——先调 openMainSession 拿 sessionId
               setOpenState('查找中'); setOpenMsg(null)
-              callHost('openMainSession', { projectPath: project.path })
+              callHost('openMainSession', { projectPath: project.path, mainSessionId: project.mainSessionId })
                 .then((r) => {
                   const payload = r?.value ?? r
                   if (payload?.ok) {
@@ -1264,6 +1289,7 @@ window.__ModuleLoader__.load({
                 setGateState('准备中'); setGateMsg(null)
                 callHost('startGateAdjudication', {
                   projectPath: project.path,
+                  mainSessionId: project.mainSessionId,
                   nodeId: effectiveStep,
                   gateStatus: currentGate?.status,
                   gateReason: currentGate?.reason ?? '',

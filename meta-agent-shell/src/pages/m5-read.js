@@ -302,6 +302,32 @@ export async function readProjectView({ projectPath, readers, context = {}, crea
   parts.details.execution = execution
   if (execution.missing?.length) missing.push(...execution.missing)
 
+  // 10.5：任务会话映射（label 提取 story ID → byStory；排除主会话）
+  let taskSessions = { available: false, byStory: {}, unmatched: [] }
+  if (readers.listProjectSessions) {
+    const ls = await readers.listProjectSessions(ctx, projectPath)
+    if (ls.ok) {
+      const mainId = context.mainSessionId ? String(context.mainSessionId) : null
+      const byStory = {}
+      const unmatched = []
+      for (const s of (ls.data?.items ?? [])) {
+        const sid = s.sessionId ?? s.id
+        if (mainId && sid === mainId) continue // 排除主会话
+        const label = s.label ?? s.title ?? s.name ?? ''
+        const storyIds = String(label).match(/S\d+-\d+/g) ?? []
+        if (storyIds.length) {
+          for (const sid2 of storyIds) {
+            ;(byStory[sid2] ??= []).push({ sessionId: sid, label })
+          }
+        } else if (label) {
+          unmatched.push({ sessionId: sid, label })
+        }
+      }
+      taskSessions = { available: true, byStory, unmatched }
+    }
+  }
+  parts.details.taskSessions = taskSessions
+
   if (!stateOk) {
     // state 是进度数据源：不可解析 → 项目级失败信封（视图渲染空态 + 归因）
     const stateMissing = missing.filter((m) => m.field?.startsWith('docs/state.md'))
