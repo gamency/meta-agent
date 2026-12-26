@@ -567,6 +567,8 @@ window.__ModuleLoader__.load({
       // 否则 loading→ok 时 hooks 数量变化 → React 抛错 → 白页——切片 C/D 事故）
       const [gates, setGates] = React.useState(null)
       const [gatesError, setGatesError] = React.useState(null)
+      // 9.4：readGates 的 missing（门禁文件告警——畸形文件名/解析失败可见归因）
+      const [gatesMissing, setGatesMissing] = React.useState([])
       // 8.2 本项目待你决策（过滤 gates 中 passed_with_reestimate/rejected——与 L1 跨项目收件箱同源不同层）
       const [projectPending, setProjectPending] = React.useState([])
       React.useEffect(() => {
@@ -577,6 +579,7 @@ window.__ModuleLoader__.load({
             const payload = r?.value ?? r
             if (payload?.ok) {
               setGates(payload.data?.gates ?? [])
+              setGatesMissing(payload.missing ?? []) // 9.4：门禁文件告警可见归因
               // 8.2 本项目待你决策：过滤 passed_with_reestimate/rejected（同源不同层）
               setProjectPending((payload.data?.gates ?? []).filter(
                 (g) => g.status === 'passed_with_reestimate' || g.status === 'rejected'
@@ -1164,6 +1167,11 @@ window.__ModuleLoader__.load({
               style: { ...T.font.caption, color: T.color.amber, marginTop: T.space.sm },
             },
               `待重估项：${currentGate.reestimate.join('；')}`),
+            // 9.4：观察项（passed 时灰字——已通过不是待决策，不染琥珀）
+            (currentGate?.candidateItems ?? []).length > 0 && h('div', {
+              style: { ...T.font.caption, color: T.color.muted, marginTop: T.space.xs },
+            },
+              `观察项：${currentGate.candidateItems.join('；')}`),
           h('button', {
             onClick: () => {
                 // 9.3 发起裁决——外壳只发起不裁决：向主会话 followup 结构化裁决
@@ -1200,12 +1208,15 @@ window.__ModuleLoader__.load({
                   setGateState('未发送'); setGateMsg(String(e?.message ?? e))
                 })
             },
-              disabled: gateState === '准备中',
+              // 9.4：发送成功后禁用（防重复 followup）——文案「已发送，等待裁决」
+              disabled: gateState === '准备中' || gateState === '已发送',
               style: {
                 marginTop: T.space.lg, padding: `${T.space.sm}px ${T.space.lg}px`, borderRadius: T.radius.md, cursor: 'pointer',
                 background: T.color.primary, color: '#fff', border: 'none', ...T.font.node,
               },
-          }, gateState === '准备中' ? '发送中…' : '发起裁决→'))
+          }, gateState === '准备中' ? '发送中…'
+            : gateState === '已发送' ? '已发送，等待裁决'
+            : '发起裁决→'))
         : null
 
       return h('div', null,
@@ -1213,6 +1224,12 @@ window.__ModuleLoader__.load({
           gatesError && h('div', {
             style: { padding: T.space.sm, ...T.font.caption, color: T.color.red, background: T.color.redBg, borderRadius: T.radius.sm, margin: `${T.space.sm}px ${T.space.md}px` },
           }, `门禁读取失败：${String(gatesError).slice(0, 100)}`),
+          // 9.4：门禁文件告警（畸形文件名/解析失败——可见归因）
+          gatesMissing.length > 0 && h('div', {
+            style: { padding: T.space.sm, ...T.font.caption, color: T.color.muted,
+              background: T.color.surfaceSecondary, borderRadius: T.radius.sm,
+              margin: `${T.space.sm}px ${T.space.md}px` },
+          }, `门禁文件告警：${gatesMissing.map((m) => m.field ? `${m.code}(${m.field})` : m.code).join('、')}`),
           heroCard,
           // 8.2 本项目待你决策（同源不同层：L1 跨项目全局 / 概览本项目）
           // 提取为独立变量——隔离渲染错误

@@ -237,10 +237,13 @@ export async function startGateAdjudication(ctx, input = {}) {
     '   - 通过（passed）',
     '   - 部分通过并重估（passed_with_reestimate，需用户填写 reestimateItems）',
     '   - 驳回并回滚（rejected，需确认 rollbackTo）',
-    '3. 用户选择后，由你写入新的 docs/gates/${nodeId}-<verdict>-<YYYYMMDD-HHmmss>.json，并追加 docs/audit/events.jsonl；',
-    '4. 若裁决为 rejected：按 rollbackTo 更新 docs/state.md 断点；若项目已推进到后续步骤，必须按 SPEC-03 偏差路由标记下游产物 stale/回滚，禁止只改门禁文件；',
-    '5. 若 passed_with_reestimate：保留重估项，并在下游节点关闭前阻止进入执行/交付；',
-    '6. 外壳不写 verdict，裁决结果由你落盘。',
+    `3. 用户选择后，必须写入新文件：${projectPath}/docs/gates/${nodeId}-<verdict>-<YYYYMMDD-HHmmss>.json`,
+    '   文件名 verdict 段只能是 passed / passed_with_reestimate / rejected（下划线，不得用连字符或驼峰）；',
+    '   JSON 必须包含字段：verdict（三值之一）、reestimateItems（数组）、rollbackTo（字符串或 null）、reason（字符串）、decidedAt（ISO8601）；',
+    '4. 追加 docs/audit/events.jsonl（含 gate.adjudicated / nodeId / verdict / decidedAt）；',
+    '5. 若裁决为 rejected：按 rollbackTo 更新 docs/state.md 断点；若项目已推进到后续步骤，必须按 SPEC-03 偏差路由标记下游产物 stale/回滚，禁止只改门禁文件；',
+    '6. 若 passed_with_reestimate：保留重估项，并在下游节点关闭前阻止进入执行/交付；',
+    '7. 外壳不写 verdict，裁决结果由你落盘。',
   ].join('\n')
   // 3. followup 投结构化请求（发起裁决才 followup——打开主会话不 followup）
   try {

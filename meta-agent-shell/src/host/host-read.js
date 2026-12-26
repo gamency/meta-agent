@@ -119,18 +119,23 @@ export async function readGates(ctx, projectPath) {
       step,
       status: ['passed', 'passed_with_reestimate', 'rejected'].includes(verdict?.verdict) ? verdict.verdict : 'unknown',
       reestimate: Array.isArray(verdict?.reestimateItems) ? verdict.reestimateItems : [],
+      candidateItems: Array.isArray(verdict?.candidateItems) ? verdict.candidateItems : [], // 9.4：观察项透传（passed 时灰字展示，不染琥珀）
       rollbackTo: verdict?.rollbackTo ?? null,
       reason: verdict?.reason ?? null,
       decidedAt: verdict?.decidedAt ?? null,
+      fileTs: m[3], // 9.4：文件名 ts 兜底（decidedAt 缺失时排序用）
       evidenceRef: `docs/gates/${step}-evidence.md`,
     })
   }
-  // 同 step 多次裁决取最新（decidedAt ISO 字符串可排序——团队评审：目录顺序取旧是 bug）
-  gates.sort((a, b) => String(a.decidedAt ?? '').localeCompare(String(b.decidedAt ?? '')))
-  // 9.3-B4：同 nodeId 去重（保留最新——排序后第一个）；派生阻塞字段
+  // 9.4：按 decidedAt 降序（新→旧）；decidedAt 缺失用文件名 ts 兜底
+  gates.sort((a, b) => {
+    const ka = String(a.decidedAt ?? a.fileTs ?? '')
+    const kb = String(b.decidedAt ?? b.fileTs ?? '')
+    return kb.localeCompare(ka)
+  })
   const latestByNode = new Map()
   for (const g of gates) {
-    if (!latestByNode.has(g.nodeId)) latestByNode.set(g.nodeId, g)
+    if (!latestByNode.has(g.nodeId)) latestByNode.set(g.nodeId, g) // 降序后第一个=最新
   }
   const deduped = [...latestByNode.values()]
   for (const g of deduped) {
