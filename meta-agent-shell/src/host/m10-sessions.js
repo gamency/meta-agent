@@ -151,7 +151,8 @@ async function getOrResolveMainAgent(ctx, projectPath) {
     return { ok: false, code: 'schema-rejected', message: 'projectPath 必填' }
   }
   if (!ctx?.sessionController?.list) {
-    return { ok: false, code: 'write-failed', message: 'sessionController.list 不可用' }
+    // 9.5 小项 1：list 是读操作——不可用用读侧码（不是 write-failed）
+    return { ok: false, code: 'read-failed', message: 'sessionController.list 不可用' }
   }
   // 1. workspace 注册（幂等——createCanonical 查 entities Map 同 path 返回已有）
   let workspaceId = null
@@ -183,7 +184,8 @@ async function getOrResolveMainAgent(ctx, projectPath) {
   let agent = null
   try {
     if (!ctx.sessionController?.resolveAgent) {
-      return { ok: false, code: 'write-failed', message: 'sessionController.resolveAgent 不可用' }
+      // 9.5 小项 1：resolveAgent 是读操作——不可用用读侧码
+      return { ok: false, code: 'read-failed', message: 'sessionController.resolveAgent 不可用' }
     }
     const found = await ctx.sessionController.resolveAgent(mainSession.sessionId)
     agent = found && !('error' in found) ? found.agent : null
@@ -254,9 +256,12 @@ export async function startGateAdjudication(ctx, input = {}) {
   } catch (e) {
     return { ok: false, code: 'write-failed', message: `followup 投裁决请求失败：${String(e?.message ?? e).slice(0, 120)}` }
   }
-  // 4. flush（持久化）
+  // 4. flush（持久化）——9.5 小项 2：不 flush 不持久化显式失败（不静默跳过）
+  if (!ctx.sessions?.flush) {
+    return { ok: false, code: 'write-failed', message: 'sessions.flush 缺失（裁决请求未持久化）' }
+  }
   try {
-    await ctx.sessions?.flush?.(agent.session)
+    await ctx.sessions.flush(agent.session)
   } catch (e) {
     return { ok: false, code: 'write-failed', message: `sessions.flush 失败：${String(e?.message ?? e).slice(0, 120)}` }
   }
