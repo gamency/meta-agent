@@ -23,7 +23,7 @@
  * 归因码（§3.1）：写操作失败全用写侧码（write-failed）；读操作用 read-failed。
  */
 import { createUserMessage } from '@deepseek-ai/dsh-llm'
-import { mkdirSync } from 'node:fs'
+import { mkdirSync, appendFileSync } from 'node:fs'
 
 /** 新建项目 prompt（bootstrap 指令——S4 实证结构化块完整到达）。 */
 function bootstrapPrompt(config) {
@@ -343,7 +343,21 @@ export async function listProjectSessions(ctx, projectPath) {
   const sessions = items.filter((s) =>
     !s.blank && (norm(s.cwd) === norm(projectPath) || (workspaceId && s.workspaceId === workspaceId))
   )
-  return { ok: true, data: { items: sessions, workspaceId } }
+  // 10.5：label 统一提取（实证：标题在 projections.values.title——
+  // sessionController.list 顶层无 label/title/name，diagnostic 日志实锤）
+  const pickLabel = (s) => {
+    const p = s.projections?.values ?? {}
+    return String(s.label ?? s.title ?? s.name ?? p.title ?? p.label ?? p.name ?? '')
+  }
+  const normalized = sessions.map((s) => ({
+    sessionId: s.sessionId ?? s.id,
+    label: pickLabel(s),
+    parentSessionId: s.parentSessionId ?? null,
+    updatedAt: s.updatedAt ?? null,
+    cwd: s.cwd ?? null,
+    workspaceId: s.workspaceId ?? null,
+  }))
+  return { ok: true, data: { items: normalized, workspaceId } }
 }
 
 /** openNodeSession（v2.4 语义改为 openMainSession——节点不是会话；

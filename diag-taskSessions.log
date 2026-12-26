@@ -1,0 +1,1056 @@
+[2026-12-26T16:03:26.868Z] listProjectSessions:
+{
+  "listedCount": 169,
+  "filteredCount": 3,
+  "projectPath": "/mnt/ai-storage/game7",
+  "workspaceId": "731c37ad-79fa-4931-8b0a-4fc299c984cb",
+  "keys": [
+    "sessionId",
+    "updatedAt",
+    "agentAvailable",
+    "formatStatus",
+    "running",
+    "blank",
+    "cwd",
+    "projections"
+  ],
+  "sample": [
+    {
+      "sessionId": "session-faa80b7f-5aed-4bb0-a59a-23c8f5664d16",
+      "cwd": "/mnt/ai-storage/game7",
+      "blank": false,
+      "projections": {
+        "kind": "cached",
+        "asOfSeq": 102,
+        "values": {
+          "taskMap": {
+            "schema": "task-map/view",
+            "stateVersion": 4,
+            "sessionId": "session-faa80b7f-5aed-4bb0-a59a-23c8f5664d16",
+            "title": "执行 bootstrap 并回显 JSON 配置块",
+            "cwd": "/mnt/ai-storage/game7",
+            "agentPreset": "standard",
+            "sessionCreatedAt": 1798038121269,
+            "asOfSeq": 102,
+            "asOfTime": 1798038305046,
+            "timeRange": {
+              "start": 1798038121269,
+              "end": 1798038305046,
+              "rawEnd": 1798038305046
+            },
+            "hasTeamBoard": false,
+            "dataSource": "none",
+            "emptyReason": "no-task-board",
+            "plan": null,
+            "tasks": [],
+            "taskStats": {
+              "total": 0,
+              "pending": 0,
+              "in_progress": 0,
+              "completed": 0,
+              "failed": 0,
+              "blocked": 0,
+              "other": 0
+            },
+            "relations": [],
+            "edges": [],
+            "baseline": null,
+            "changes": {
+              "added": [],
+              "removed": [],
+              "dependencyChanged": [],
+              "splits": [],
+              "invalidRelations": [],
+              "counts": {
+                "planned": 0,
+                "added": 0,
+                "removed": 0,
+                "dependencyChanged": 0,
+                "splits": 0,
+                "invalidRelations": 0
+              },
+              "log": []
+            },
+            "members": [],
+            "subagents": [],
+            "turns": [
+              {
+                "turn": 1,
+                "start": 1798038121425,
+                "end": 1798038200742
+              },
+              {
+                "turn": 2,
+                "start": 1798038230824,
+                "end": 1798038305046
+              }
+            ],
+            "spans": [
+              {
+                "kind": "tool",
+                "name": "skill",
+                "label": "skill",
+                "start": 1798038126732,
+                "end": 1798038126826,
+                "status": "ok"
+              },
+              {
+                "kind": "tool",
+                "name": "bash",
+                "label": "bash",
+                "start": 1798038132836,
+                "end": 1798038133268,
+                "status": "ok"
+              },
+              {
+                "kind": "job",
+                "name": "bash",
+                "label": "bash",
+                "start": 1798038132952,
+                "end": 1798038133262,
+                "status": "ok"
+              },
+              {
+                "kind": "tool",
+                "name": "read",
+                "label": "read",
+                "start": 1798038137938,
+                "end": 1798038138129,
+                "status": "ok"
+              },
+              {
+                "kind": "tool",
+                "name": "read",
+                "label": "read",
+                "start": 1798038137943,
+                "end": 1798038138149,
+                "status": "ok"
+              },
+              {
+                "kind": "tool",
+                "name": "read",
+                "label": "read",
+                "start": 1798038137948,
+                "end": 1798038138157,
+                "status": "ok"
+              },
+              {
+                "kind": "tool",
+                "name": "read",
+                "label": "read",
+                "start": 1798038137954,
+                "end": 1798038138161,
+                "status": "ok"
+              },
+              {
+                "kind": "tool",
+                "name": "ask_user_question",
+                "label": "ask_user_question",
+                "start": 1798038143348,
+                "end": 1798038193720,
+                "status": "ok"
+              },
+              {
+                "kind": "tool",
+                "name": "bash",
+                "label": "bash",
+                "start": 1798038254534,
+                "end": 1798038255259,
+                "status": "ok"
+              },
+              {
+                "kind": "job",
+                "name": "bash",
+                "label": "bash",
+                "start": 1798038254717,
+                "end": 1798038255247,
+                "status": "ok"
+              },
+              {
+                "kind": "tool",
+                "name": "write",
+                "label": "write",
+                "start": 1798038275880,
+                "end": 1798038276041,
+                "status": "ok"
+              },
+              {
+                "kind": "tool",
+                "name": "write",
+                "label": "write",
+                "start": 1798038276043,
+                "end": 1798038276223,
+                "status": "ok"
+              },
+              {
+                "kind": "tool",
+                "name": "write",
+                "label": "write",
+                "start": 1798038276225,
+                "end": 1798038276433,
+                "status": "ok"
+              },
+              {
+                "kind": "tool",
+                "name": "write",
+                "label": "write",
+                "start": 1798038276440,
+                "end": 1798038276722,
+                "status": "ok"
+              },
+              {
+                "kind": "tool",
+                "name": "write",
+                "label": "write",
+                "start": 1798038276734,
+                "end": 1798038276908,
+                "status": "ok"
+              },
+              {
+                "kind": "tool",
+                "name": "write",
+                "label": "write",
+                "start": 1798038276911,
+                "end": 1798038277072,
+                "status": "ok"
+              },
+              {
+                "kind": "tool",
+                "name": "write",
+                "label": "write",
+                "start": 1798038277082,
+                "end": 1798038277247,
+                "status": "ok"
+              },
+              {
+                "kind": "tool",
+                "name": "write",
+                "label": "write",
+                "start": 1798038277265,
+                "end": 1798038277535,
+                "status": "ok"
+              },
+              {
+                "kind": "tool",
+                "name": "bash",
+                "label": "bash",
+                "start": 1798038284139,
+                "end": 1798038284745,
+                "status": "ok"
+              },
+              {
+                "kind": "job",
+                "name": "bash",
+                "label": "bash",
+                "start": 1798038284260,
+                "end": 1798038284735,
+                "status": "ok"
+              },
+              {
+                "kind": "tool",
+                "name": "present",
+                "label": "present",
+                "start": 1798038287590,
+                "end": 1798038287697,
+                "status": "ok"
+              },
+              {
+                "kind": "tool",
+                "name": "ask_user_question",
+                "label": "ask_user_question",
+                "start": 1798038293528,
+                "end": 1798038299287,
+                "status": "ok"
+              }
+            ],
+            "spansTruncated": false,
+            "spanSummary": {
+              "total": 22,
+              "kept": 22,
+              "omitted": 0,
+              "tool": 19,
+              "job": 3,
+              "approval": 0,
+              "open": 0,
+              "error": 0,
+              "killed": 0
+            },
+            "viewLevel": {
+              "description": 500,
+              "spans": null
+            },
+            "usage": {
+              "input": 19082,
+              "output": 11485,
+              "cacheRead": 334464,
+              "cacheWrite": 0,
+              "total": 365031
+            },
+            "counters": {
+              "toolCalls": 19,
+              "jobs": 3,
+              "approvals": 0,
+              "subagents": 0,
+              "todoWrites": 0,
+              "teammates": 0,
+              "waitAgents": 0,
+              "askUsers": 2,
+              "steps": 11,
+              "stepEnds": 11,
+              "goalChanges": 0,
+              "commands": 0,
+              "deliverables": 1
+            },
+            "waits": {
+              "preTurnMs": 156,
+              "preTurnRestored": false,
+              "humanIdleMs": 30082,
+              "idleSegments": [
+                {
+                  "afterTurn": 1,
+                  "start": 1798038200742,
+                  "end": 1798038230824,
+                  "ms": 30082
+                }
+              ],
+              "queueMs": 0,
+              "blockedMs": 0,
+              "readyDelayMs": 0,
+              "taskExecMs": 0,
+              "waitAgentMs": 0,
+              "askUserMs": 56131,
+              "approvalMs": 0,
+              "wallClockMs": 183777,
+              "maxHandoffMs": null,
+              "handoffs": [],
+              "tailMs": 0
+            },
+            "milestones": [
+              {
+                "kind": "deliverable",
+                "at": 1798038287694,
+                "turn": 2,
+                "callId": "chatcmpl-tool-c46071ff53a346969b2d5a0b482f1b37",
+                "files": [
+                  {
+                    "path": "/mnt/ai-storage/game7/docs/scaffold-manifest.md",
+                    "description": "M9 脚手架产物地图:每个被创建的文件/目录一行"
+                  }
+                ]
+              }
+            ],
+            "goal": null,
+            "endedSeed": null,
+            "warnings": []
+          },
+          "userQuestions": {
+            "active": [],
+            "settled": []
+          },
+          "tokenUsage": {
+            "uncachedInputTokens": 19082,
+            "outputTokens": 11485,
+            "cacheReadTokens": 334464,
+            "cacheWriteTokens": 0
+          },
+          "sessionListMetadata": {
+            "blank": false,
+            "lastPromptAt": 1798038231229
+          },
+          "title": "执行 bootstrap 并回显 JSON 配置块",
+          "agentPreset": "standard",
+          "goal": null,
+          "workingDirectory": "/mnt/ai-storage/game7",
+          "modelSelection": {
+            "lastUsed": {
+              "provider": "tianyiai",
+              "model": "Xing4.1-Preview"
+            },
+            "next": {
+              "provider": "tianyiai",
+              "model": "Xing4.1-Preview"
+            }
+          },
+          "permissions": {
+            "currentValue": "workspace-write"
+          },
+          "inbox": {
+            "next-turn": [],
+            "next-step": []
+          },
+          "subagentCatalog": [],
+          "subagentTiming": {
+            "settledMs": 0
+          },
+          "subagent": null,
+          "agentTeam": {
+            "enabled": false,
+            "tasks": []
+          },
+          "plan": {
+            "active": false,
+            "pending": false
+          },
+          "conversationContinuation": null
+        }
+      }
+    },
+    {
+      "sessionId": "session-4fe23541-6ca1-4402-bb74-faa294f90955",
+      "cwd": "/mnt/ai-storage/game7",
+      "blank": false,
+      "projections": {
+        "kind": "cached",
+        "asOfSeq": 57,
+        "values": {
+          "taskMap": {
+            "schema": "task-map/view",
+            "stateVersion": 4,
+            "sessionId": "session-4fe23541-6ca1-4402-bb74-faa294f90955",
+            "title": "按meta-agent-config执行bootstrap",
+            "cwd": "/mnt/ai-storage/game7",
+            "agentPreset": "standard",
+            "sessionCreatedAt": 1798037988193,
+            "asOfSeq": 57,
+            "asOfTime": 1798038060467,
+            "timeRange": {
+              "start": 1798037988193,
+              "end": 1798038060467,
+              "rawEnd": 1798038060467
+            },
+            "hasTeamBoard": false,
+            "dataSource": "none",
+            "emptyReason": "no-task-board",
+            "plan": null,
+            "tasks": [],
+            "taskStats": {
+              "total": 0,
+              "pending": 0,
+              "in_progress": 0,
+              "completed": 0,
+              "failed": 0,
+              "blocked": 0,
+              "other": 0
+            },
+            "relations": [],
+            "edges": [],
+            "baseline": null,
+            "changes": {
+              "added": [],
+              "removed": [],
+              "dependencyChanged": [],
+              "splits": [],
+              "invalidRelations": [],
+              "counts": {
+                "planned": 0,
+                "added": 0,
+                "removed": 0,
+                "dependencyChanged": 0,
+                "splits": 0,
+                "invalidRelations": 0
+              },
+              "log": []
+            },
+            "members": [],
+            "subagents": [],
+            "turns": [
+              {
+                "turn": 1,
+                "start": 1798037988419,
+                "end": 1798038060467
+              }
+            ],
+            "spans": [
+              {
+                "kind": "tool",
+                "name": "skill",
+                "label": "skill",
+                "start": 1798037992425,
+                "end": 1798037992529,
+                "status": "ok"
+              },
+              {
+                "kind": "tool",
+                "name": "bash",
+                "label": "bash",
+                "start": 1798037996553,
+                "end": 1798037997011,
+                "status": "ok"
+              },
+              {
+                "kind": "job",
+                "name": "bash",
+                "label": "bash",
+                "start": 1798037996665,
+                "end": 1798037996999,
+                "status": "ok"
+              },
+              {
+                "kind": "tool",
+                "name": "glob",
+                "label": "glob",
+                "start": 1798037997013,
+                "end": 1798037997774,
+                "status": "ok"
+              },
+              {
+                "kind": "tool",
+                "name": "read",
+                "label": "read",
+                "start": 1798038002052,
+                "end": 1798038002339,
+                "status": "ok"
+              },
+              {
+                "kind": "tool",
+                "name": "read",
+                "label": "read",
+                "start": 1798038002057,
+                "end": 1798038002362,
+                "status": "ok"
+              },
+              {
+                "kind": "tool",
+                "name": "read",
+                "label": "read",
+                "start": 1798038002066,
+                "end": 1798038002381,
+                "status": "ok"
+              },
+              {
+                "kind": "tool",
+                "name": "read",
+                "label": "read",
+                "start": 1798038002076,
+                "end": 1798038002436,
+                "status": "ok"
+              },
+              {
+                "kind": "tool",
+                "name": "bash",
+                "label": "bash",
+                "start": 1798038010114,
+                "end": 1798038010787,
+                "status": "ok"
+              },
+              {
+                "kind": "job",
+                "name": "bash",
+                "label": "bash",
+                "start": 1798038010299,
+                "end": 1798038010778,
+                "status": "ok"
+              },
+              {
+                "kind": "tool",
+                "name": "ask_user_question",
+                "label": "ask_user_question",
+                "start": 1798038017000,
+                "end": 1798038049183,
+                "status": "ok"
+              }
+            ],
+            "spansTruncated": false,
+            "spanSummary": {
+              "total": 11,
+              "kept": 11,
+              "omitted": 0,
+              "tool": 9,
+              "job": 2,
+              "approval": 0,
+              "open": 0,
+              "error": 0,
+              "killed": 0
+            },
+            "viewLevel": {
+              "description": 500,
+              "spans": null
+            },
+            "usage": {
+              "input": 30100,
+              "output": 3067,
+              "cacheRead": 147712,
+              "cacheWrite": 0,
+              "total": 180879
+            },
+            "counters": {
+              "toolCalls": 9,
+              "jobs": 2,
+              "approvals": 0,
+              "subagents": 0,
+              "todoWrites": 0,
+              "teammates": 0,
+              "waitAgents": 0,
+              "askUsers": 1,
+              "steps": 6,
+              "stepEnds": 6,
+              "goalChanges": 0,
+              "commands": 0,
+              "deliverables": 0
+            },
+            "waits": {
+              "preTurnMs": 226,
+              "preTurnRestored": false,
+              "humanIdleMs": 0,
+              "idleSegments": [],
+              "queueMs": 0,
+              "blockedMs": 0,
+              "readyDelayMs": 0,
+              "taskExecMs": 0,
+              "waitAgentMs": 0,
+              "askUserMs": 32183,
+              "approvalMs": 0,
+              "wallClockMs": 72274,
+              "maxHandoffMs": null,
+              "handoffs": [],
+              "tailMs": 0
+            },
+            "milestones": [],
+            "goal": null,
+            "endedSeed": null,
+            "warnings": []
+          },
+          "userQuestions": {
+            "active": [],
+            "settled": []
+          },
+          "tokenUsage": {
+            "uncachedInputTokens": 30100,
+            "outputTokens": 3067,
+            "cacheReadTokens": 147712,
+            "cacheWriteTokens": 0
+          },
+          "sessionListMetadata": {
+            "blank": false,
+            "lastPromptAt": 1798037988886
+          },
+          "title": "按meta-agent-config执行bootstrap",
+          "agentPreset": "standard",
+          "goal": null,
+          "workingDirectory": "/mnt/ai-storage/game7",
+          "modelSelection": {
+            "lastUsed": {
+              "provider": "tianyiai",
+              "model": "Xing4.1-Preview"
+            },
+            "next": {
+              "provider": "tianyiai",
+              "model": "Xing4.1-Preview"
+            }
+          },
+          "permissions": {
+            "currentValue": "workspace-write"
+          },
+          "inbox": {
+            "next-turn": [],
+            "next-step": []
+          },
+          "subagentCatalog": [],
+          "subagentTiming": {
+            "settledMs": 0
+          },
+          "subagent": null,
+          "agentTeam": {
+            "enabled": false,
+            "tasks": []
+          },
+          "plan": {
+            "active": false,
+            "pending": false
+          },
+          "conversationContinuation": null
+        }
+      }
+    },
+    {
+      "sessionId": "session-9625018b-5560-4015-9955-b9699f7bec2f",
+      "cwd": "/mnt/ai-storage/game7",
+      "blank": false,
+      "projections": {
+        "kind": "sequenced",
+        "asOfSeq": 115,
+        "values": {
+          "taskMap": {
+            "schema": "task-map/view",
+            "stateVersion": 4,
+            "sessionId": "session-9625018b-5560-4015-9955-b9699f7bec2f",
+            "title": "执行配置块bootstrap并回显",
+            "cwd": "/mnt/ai-storage/game7",
+            "agentPreset": "standard",
+            "sessionCreatedAt": 1797950702676,
+            "asOfSeq": 115,
+            "asOfTime": 1797953687779,
+            "timeRange": {
+              "start": 1797950702676,
+              "end": 1797951307683,
+              "rawEnd": 1797953687779
+            },
+            "hasTeamBoard": false,
+            "dataSource": "none",
+            "emptyReason": "no-task-board",
+            "plan": null,
+            "tasks": [],
+            "taskStats": {
+              "total": 0,
+              "pending": 0,
+              "in_progress": 0,
+              "completed": 0,
+              "failed": 0,
+              "blocked": 0,
+              "other": 0
+            },
+            "relations": [],
+            "edges": [],
+            "baseline": null,
+            "changes": {
+              "added": [],
+              "removed": [],
+              "dependencyChanged": [],
+              "splits": [],
+              "invalidRelations": [],
+              "counts": {
+                "planned": 0,
+                "added": 0,
+                "removed": 0,
+                "dependencyChanged": 0,
+                "splits": 0,
+                "invalidRelations": 0
+              },
+              "log": []
+            },
+            "members": [],
+            "subagents": [],
+            "turns": [
+              {
+                "turn": 1,
+                "start": 1797950702871,
+                "end": 1797951307683
+              }
+            ],
+            "spans": [
+              {
+                "kind": "tool",
+                "name": "skill",
+                "label": "skill",
+                "start": 1797950709070,
+                "end": 1797950709193,
+                "status": "ok"
+              },
+              {
+                "kind": "tool",
+                "name": "bash",
+                "label": "bash",
+                "start": 1797950730278,
+                "end": 1797950730641,
+                "status": "ok"
+              },
+              {
+                "kind": "job",
+                "name": "bash",
+                "label": "bash",
+                "start": 1797950730399,
+                "end": 1797950730635,
+                "status": "ok"
+              },
+              {
+                "kind": "tool",
+                "name": "glob",
+                "label": "glob",
+                "start": 1797950730643,
+                "end": 1797950731527,
+                "status": "ok"
+              },
+              {
+                "kind": "tool",
+                "name": "bash",
+                "label": "bash",
+                "start": 1797950735704,
+                "end": 1797950736118,
+                "status": "ok"
+              },
+              {
+                "kind": "job",
+                "name": "bash",
+                "label": "bash",
+                "start": 1797950735807,
+                "end": 1797950736113,
+                "status": "ok"
+              },
+              {
+                "kind": "tool",
+                "name": "read",
+                "label": "read",
+                "start": 1797950742619,
+                "end": 1797950742823,
+                "status": "ok"
+              },
+              {
+                "kind": "tool",
+                "name": "read",
+                "label": "read",
+                "start": 1797950742623,
+                "end": 1797950742833,
+                "status": "ok"
+              },
+              {
+                "kind": "tool",
+                "name": "read",
+                "label": "read",
+                "start": 1797950742628,
+                "end": 1797950742851,
+                "status": "ok"
+              },
+              {
+                "kind": "tool",
+                "name": "read",
+                "label": "read",
+                "start": 1797950757515,
+                "end": 1797950757650,
+                "status": "ok"
+              },
+              {
+                "kind": "tool",
+                "name": "bash",
+                "label": "bash",
+                "start": 1797950912982,
+                "end": 1797950913904,
+                "status": "ok"
+              },
+              {
+                "kind": "job",
+                "name": "bash",
+                "label": "bash",
+                "start": 1797950913167,
+                "end": 1797950913885,
+                "status": "ok"
+              },
+              {
+                "kind": "tool",
+                "name": "grep",
+                "label": "grep",
+                "start": 1797950913911,
+                "end": 1797950914701,
+                "status": "ok"
+              },
+              {
+                "kind": "tool",
+                "name": "read",
+                "label": "read",
+                "start": 1797950921516,
+                "end": 1797950921695,
+                "status": "ok"
+              },
+              {
+                "kind": "tool",
+                "name": "bash",
+                "label": "bash",
+                "start": 1797950921701,
+                "end": 1797950922733,
+                "status": "ok"
+              },
+              {
+                "kind": "job",
+                "name": "bash",
+                "label": "bash",
+                "start": 1797950921839,
+                "end": 1797950922717,
+                "status": "ok"
+              },
+              {
+                "kind": "tool",
+                "name": "read",
+                "label": "read",
+                "start": 1797950939993,
+                "end": 1797950940233,
+                "status": "ok"
+              },
+              {
+                "kind": "tool",
+                "name": "bash",
+                "label": "bash",
+                "start": 1797950947542,
+                "end": 1797950948213,
+                "status": "ok"
+              },
+              {
+                "kind": "job",
+                "name": "bash",
+                "label": "bash",
+                "start": 1797950947651,
+                "end": 1797950948198,
+                "status": "ok"
+              },
+              {
+                "kind": "tool",
+                "name": "bash",
+                "label": "bash",
+                "start": 1797950974638,
+                "end": 1797951034762,
+                "status": "ok"
+              },
+              {
+                "kind": "job",
+                "name": "bash",
+                "label": "bash",
+                "start": 1797950974749,
+                "end": 1797951060524,
+                "status": "killed"
+              },
+              {
+                "kind": "tool",
+                "name": "job_kill",
+                "label": "job_kill",
+                "start": 1797951060006,
+                "end": 1797951060381,
+                "status": "ok"
+              },
+              {
+                "kind": "tool",
+                "name": "apply_patch",
+                "label": "apply_patch",
+                "start": 1797951225741,
+                "end": 1797951226588,
+                "status": "ok"
+              },
+              {
+                "kind": "tool",
+                "name": "bash",
+                "label": "bash",
+                "start": 1797951237129,
+                "end": 1797951238291,
+                "status": "ok"
+              },
+              {
+                "kind": "job",
+                "name": "bash",
+                "label": "bash",
+                "start": 1797951237616,
+                "end": 1797951238265,
+                "status": "ok"
+              },
+              {
+                "kind": "tool",
+                "name": "ask_user_question",
+                "label": "ask_user_question",
+                "start": 1797951287852,
+                "end": 1797951296156,
+                "status": "ok"
+              }
+            ],
+            "spansTruncated": false,
+            "spanSummary": {
+              "total": 26,
+              "kept": 26,
+              "omitted": 0,
+              "tool": 19,
+              "job": 7,
+              "approval": 0,
+              "open": 0,
+              "error": 0,
+              "killed": 1
+            },
+            "viewLevel": {
+              "description": 500,
+              "spans": null
+            },
+            "usage": {
+              "input": 35157,
+              "output": 21087,
+              "cacheRead": 562432,
+              "cacheWrite": 0,
+              "total": 618676
+            },
+            "counters": {
+              "toolCalls": 19,
+              "jobs": 7,
+              "approvals": 0,
+              "subagents": 0,
+              "todoWrites": 0,
+              "teammates": 0,
+              "waitAgents": 0,
+              "askUsers": 1,
+              "steps": 15,
+              "stepEnds": 15,
+              "goalChanges": 0,
+              "commands": 0,
+              "deliverables": 0
+            },
+            "waits": {
+              "preTurnMs": 195,
+              "preTurnRestored": false,
+              "humanIdleMs": 0,
+              "idleSegments": [],
+              "queueMs": 0,
+              "blockedMs": 0,
+              "readyDelayMs": 0,
+              "taskExecMs": 0,
+              "waitAgentMs": 0,
+              "askUserMs": 8304,
+              "approvalMs": 0,
+              "wallClockMs": 605007,
+              "maxHandoffMs": null,
+              "handoffs": [],
+              "tailMs": 2380096
+            },
+            "milestones": [],
+            "goal": null,
+            "endedSeed": {
+              "inherited": false,
+              "at": 1797953687779
+            },
+            "warnings": []
+          },
+          "userQuestions": {
+            "active": [],
+            "settled": []
+          },
+          "tokenUsage": {
+            "uncachedInputTokens": 35157,
+            "outputTokens": 21087,
+            "cacheReadTokens": 562432,
+            "cacheWriteTokens": 0
+          },
+          "sessionListMetadata": {
+            "blank": false,
+            "lastPromptAt": 1797950703326
+          },
+          "title": "执行配置块bootstrap并回显",
+          "agentPreset": "standard",
+          "goal": null,
+          "workingDirectory": "/mnt/ai-storage/game7",
+          "modelSelection": {
+            "lastUsed": {
+              "provider": "xunfei",
+              "model": "spark-x2.6"
+            },
+            "next": {
+              "provider": "xunfei",
+              "model": "spark-x2.6"
+            }
+          },
+          "permissions": {
+            "currentValue": "workspace-write"
+          },
+          "inbox": {
+            "next-turn": [],
+            "next-step": []
+          },
+          "subagentCatalog": [],
+          "subagentTiming": {
+            "settledMs": 0
+          },
+          "subagent": null,
+          "agentTeam": {
+            "enabled": false,
+            "tasks": []
+          },
+          "plan": {
+            "active": false,
+            "pending": false
+          },
+          "conversationContinuation": null
+        }
+      }
+    }
+  ]
+}

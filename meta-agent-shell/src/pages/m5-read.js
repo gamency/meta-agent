@@ -302,7 +302,7 @@ export async function readProjectView({ projectPath, readers, context = {}, crea
   parts.details.execution = execution
   if (execution.missing?.length) missing.push(...execution.missing)
 
-  // 10.5：任务会话映射（label 提取 story ID → byStory；排除主会话）
+  // 10.5：任务会话映射（Host 已统一产出 label；story ID 匹配 → byStory）
   let taskSessions = { available: false, byStory: {}, unmatched: [] }
   if (readers.listProjectSessions) {
     const ls = await readers.listProjectSessions(ctx, projectPath)
@@ -312,15 +312,20 @@ export async function readProjectView({ projectPath, readers, context = {}, crea
       const unmatched = []
       for (const s of (ls.data?.items ?? [])) {
         const sid = s.sessionId ?? s.id
-        if (mainId && sid === mainId) continue // 排除主会话
-        const label = s.label ?? s.title ?? s.name ?? ''
-        const storyIds = String(label).match(/S\d+-\d+/g) ?? []
+        // 主会话排除：只排除 sid === mainSessionId（parentSessionId === mainSessionId
+        // 的是任务会话/子会话，不排除——按 story 匹配）
+        if (mainId && sid === mainId) continue
+        // label 直接读（Host listProjectSessions 统一从 projections.values.title 提取）
+        const label = String(s.label ?? '')
+        const storyIds = label.match(/\bS\d+-\d+\b/gi) ?? []
         if (storyIds.length) {
-          for (const sid2 of storyIds) {
-            ;(byStory[sid2] ??= []).push({ sessionId: sid, label })
+          for (const id of new Set(storyIds.map((x) => x.toUpperCase()))) {
+            ;(byStory[id] ??= []).push({ sessionId: sid, label })
           }
         } else if (label) {
           unmatched.push({ sessionId: sid, label })
+        } else {
+          unmatched.push({ sessionId: sid, label, labelMissing: true })
         }
       }
       taskSessions = { available: true, byStory, unmatched }

@@ -1108,16 +1108,30 @@ window.__ModuleLoader__.load({
           }
           if (step === 13) {
             const breakpoint = node?.breakpoint
+            // 10.5：任务会话映射（story 匹配——有匹配才显示按钮）
+            const taskSessions = details.taskSessions ?? { byStory: {}, unmatched: [] }
             return h('div', null,
               breakpoint && h('div', { style: { ...T.font.body, marginBottom: T.space.sm } }, `当前断点：${breakpoint}`),
               h('div', { style: { ...T.font.node, marginBottom: T.space.xs } }, '交付验收任务报告'),
               tasks.length === 0
                 ? h('div', { style: amberStyle }, '任务报告未生成')
-                : tasks.map((t) => h('div', {
-                    key: t.id,
-                    style: { padding: `${T.space.xs}px 0`, borderBottom: `1px solid ${T.color.border}`, ...T.font.body },
-                  },
-                  `${t.id} · ${t.report.exists ? 'report 已生成' : 'report 未生成'}`)))
+                : tasks.map((t) => {
+                    const matchedSessions = taskSessions.byStory?.[t.id] ?? []
+                    return h('div', {
+                      key: t.id,
+                      style: { padding: `${T.space.xs}px 0`, borderBottom: `1px solid ${T.color.border}`, ...T.font.body,
+                        display: 'flex', justifyContent: 'space-between', alignItems: 'center' },
+                    },
+                      `${t.id} · ${t.report.exists ? 'report 已生成' : 'report 未生成'}`,
+                      matchedSessions.length > 0 && h('button', {
+                        onClick: () => onOpenSession?.(matchedSessions[0].sessionId),
+                        style: {
+                          marginLeft: T.space.sm, padding: `${T.space.xs}px ${T.space.sm}px`,
+                          borderRadius: T.radius.sm, cursor: 'pointer',
+                          background: T.color.primary, color: '#fff', border: 'none', ...T.font.caption,
+                        },
+                      }, `进入任务会话（${matchedSessions[0].label}）`))
+                  }))
           }
           if (step === 14) {
             if (node?.fiveState === 'not-started') {
