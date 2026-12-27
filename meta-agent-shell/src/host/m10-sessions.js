@@ -343,11 +343,46 @@ export async function listProjectSessions(ctx, projectPath) {
   const sessions = items.filter((s) =>
     !s.blank && (norm(s.cwd) === norm(projectPath) || (workspaceId && s.workspaceId === workspaceId))
   )
-  // 10.5：label 统一提取（实证：标题在 projections.values.title——
-  // sessionController.list 顶层无 label/title/name，diagnostic 日志实锤）
+  // 10.5 诊断：dump 8 条会话的完整 projections（团队要求——找「执行 S1-1…」字段路径）
+  try {
+    appendFileSync('/mnt/ai-storage/Meta_agent_dev/diag-taskSessions.log',
+      `[${new Date().toISOString()}] projections dump:\n` +
+      JSON.stringify(sessions.map((s) => ({
+        sessionId: s.sessionId ?? s.id,
+        parentSessionId: s.parentSessionId ?? null,
+        projectionsKeys: s.projections ? Object.keys(s.projections) : null,
+        projections: s.projections,
+      })), null, 2) + '\n')
+  } catch (e) { /* ignore */ }
+
+  // 10.5：label 提取——直接字段 + deepFindTitle 兜底递归（只认 title/label 等键下的
+  // 字符串——不返回任意字符串：projections.kind='cached' 曾把 deepFindTitle 污染成
+  // 返回 'cached'，导致 label 全错、byStory 空——诊断 dump 实锤标题路径：
+  // 主会话 projections.values.title / 任务会话 projections.values.taskMap.subagents[].label）
+  const deepFindTitle = (obj, depth = 0) => {
+    if (!obj || depth > 5) return ''
+    if (Array.isArray(obj)) {
+      for (const v of obj) {
+        const hit = deepFindTitle(v, depth + 1)
+        if (hit) return hit
+      }
+      return ''
+    }
+    if (typeof obj === 'object') {
+      for (const k of ['title', 'label', 'name', 'displayName', 'descriptor']) {
+        if (typeof obj[k] === 'string' && obj[k]) return obj[k]
+      }
+      for (const v of Object.values(obj)) {
+          const hit = deepFindTitle(v, depth + 1)
+          if (hit) return hit
+        }
+    }
+    return ''
+  }
   const pickLabel = (s) => {
-    const p = s.projections?.values ?? {}
-    return String(s.label ?? s.title ?? s.name ?? p.title ?? p.label ?? p.name ?? '')
+    const direct = s.label ?? s.title ?? s.name ?? ''
+    if (direct) return String(direct)
+    return String(deepFindTitle(s.projections) ?? '')
   }
   const normalized = sessions.map((s) => ({
     sessionId: s.sessionId ?? s.id,

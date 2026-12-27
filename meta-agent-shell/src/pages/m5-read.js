@@ -322,10 +322,9 @@ export async function readProjectView({ projectPath, readers, context = {}, crea
           for (const id of new Set(storyIds.map((x) => x.toUpperCase()))) {
             ;(byStory[id] ??= []).push({ sessionId: sid, label })
           }
-        } else if (label) {
-          unmatched.push({ sessionId: sid, label })
         } else {
-          unmatched.push({ sessionId: sid, label, labelMissing: true })
+          // 空 label 不静默丢弃——进 unmatched 标记 labelMissing（诊断可见）
+          unmatched.push({ sessionId: sid, label, labelMissing: !label })
         }
       }
       taskSessions = { available: true, byStory, unmatched }

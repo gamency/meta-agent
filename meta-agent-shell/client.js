@@ -562,7 +562,7 @@ window.__ModuleLoader__.load({
           })
       // 9.1：依赖补全——入口切换（L1 收件箱/项目卡）project.currentStep/createdAt
       // 变化时重新取数（HERO 不吃旧值）
-      }, [callHost, project.path, project.currentStep, project.createdAt])
+      }, [callHost, project.path, project.currentStep, project.createdAt, project.mainSessionId])
       const state = overviewState(envelope)
       // 门禁 hooks（必须在 early-return 之前——hooks 顺序跨渲染一致，
       // 否则 loading→ok 时 hooks 数量变化 → React 抛错 → 白页——切片 C/D 事故）
@@ -1078,7 +1078,10 @@ window.__ModuleLoader__.load({
                     },
                   }, `进入任务会话（${matchedSessions[0].label}）`)
                 )
-              }))
+              }),
+              // 10.5 临时调试灰字（验证 taskSessions 数据——截图用）
+              h('div', { style: { ...T.font.caption, color: T.color.muted, marginTop: T.space.xs } },
+                `DEBUG taskSessions: available=${taskSessions.available ?? false}, byStoryKeys=${Object.keys(taskSessions.byStory ?? {}).join(',') || '(空)'}, unmatched=${(taskSessions.unmatched ?? []).length}`))
           }
           if (step === 11) {
             if (!review.exists) return h('div', { style: amberStyle }, '质量门禁报告未生成（docs/reviews/ddd-consistency-report.md）')
