@@ -23,7 +23,7 @@
  * 归因码（§3.1）：写操作失败全用写侧码（write-failed）；读操作用 read-failed。
  */
 import { createUserMessage } from '@deepseek-ai/dsh-llm'
-import { mkdirSync, appendFileSync } from 'node:fs'
+import { mkdirSync } from 'node:fs'
 
 /** 新建项目 prompt（bootstrap 指令——S4 实证结构化块完整到达）。 */
 function bootstrapPrompt(config) {
@@ -343,17 +343,6 @@ export async function listProjectSessions(ctx, projectPath) {
   const sessions = items.filter((s) =>
     !s.blank && (norm(s.cwd) === norm(projectPath) || (workspaceId && s.workspaceId === workspaceId))
   )
-  // 10.5 诊断：dump 8 条会话的完整 projections（团队要求——找「执行 S1-1…」字段路径）
-  try {
-    appendFileSync('/mnt/ai-storage/Meta_agent_dev/diag-taskSessions.log',
-      `[${new Date().toISOString()}] projections dump:\n` +
-      JSON.stringify(sessions.map((s) => ({
-        sessionId: s.sessionId ?? s.id,
-        parentSessionId: s.parentSessionId ?? null,
-        projectionsKeys: s.projections ? Object.keys(s.projections) : null,
-        projections: s.projections,
-      })), null, 2) + '\n')
-  } catch (e) { /* ignore */ }
 
   // 10.5：label 提取——直接字段 + deepFindTitle 兜底递归（只认 title/label 等键下的
   // 字符串——不返回任意字符串：projections.kind='cached' 曾把 deepFindTitle 污染成
