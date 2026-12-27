@@ -1078,10 +1078,7 @@ window.__ModuleLoader__.load({
                     },
                   }, `进入任务会话（${matchedSessions[0].label}）`)
                 )
-              }),
-              // 10.5 临时调试灰字（验证 taskSessions 数据——截图用）
-              h('div', { style: { ...T.font.caption, color: T.color.muted, marginTop: T.space.xs } },
-                `DEBUG taskSessions: available=${taskSessions.available ?? false}, byStoryKeys=${Object.keys(taskSessions.byStory ?? {}).join(',') || '(空)'}, unmatched=${(taskSessions.unmatched ?? []).length}`))
+              }))
           }
           if (step === 11) {
             if (!review.exists) return h('div', { style: amberStyle }, '质量门禁报告未生成（docs/reviews/ddd-consistency-report.md）')
@@ -1110,31 +1107,24 @@ window.__ModuleLoader__.load({
                 '当前无独立构建产物文件；以 state.md 证据列为准（诚实口径，不假造文件）。'))
           }
           if (step === 13) {
+            // 10.6：交付基线口径（PRD §7.2——step 13 产出是交付基线，不是执行任务列表；
+            // 不复用 step 10 的 tasks + taskSessions 按钮）
             const breakpoint = node?.breakpoint
-            // 10.5：任务会话映射（story 匹配——有匹配才显示按钮）
-            const taskSessions = details.taskSessions ?? { byStory: {}, unmatched: [] }
+            const baseline = details.execution?.baseline ?? { exists: false, files: [] }
+            const reportDone = tasks.filter((t) => t.report.exists).length
             return h('div', null,
-              breakpoint && h('div', { style: { ...T.font.body, marginBottom: T.space.sm } }, `当前断点：${breakpoint}`),
-              h('div', { style: { ...T.font.node, marginBottom: T.space.xs } }, '交付验收任务报告'),
-              tasks.length === 0
-                ? h('div', { style: amberStyle }, '任务报告未生成')
-                : tasks.map((t) => {
-                    const matchedSessions = taskSessions.byStory?.[t.id] ?? []
-                    return h('div', {
-                      key: t.id,
-                      style: { padding: `${T.space.xs}px 0`, borderBottom: `1px solid ${T.color.border}`, ...T.font.body,
-                        display: 'flex', justifyContent: 'space-between', alignItems: 'center' },
-                    },
-                      `${t.id} · ${t.report.exists ? 'report 已生成' : 'report 未生成'}`,
-                      matchedSessions.length > 0 && h('button', {
-                        onClick: () => onOpenSession?.(matchedSessions[0].sessionId),
-                        style: {
-                          marginLeft: T.space.sm, padding: `${T.space.xs}px ${T.space.sm}px`,
-                          borderRadius: T.radius.sm, cursor: 'pointer',
-                          background: T.color.primary, color: '#fff', border: 'none', ...T.font.caption,
-                        },
-                      }, `进入任务会话（${matchedSessions[0].label}）`))
-                  }))
+              breakpoint && h('div', { style: { ...T.font.body, marginBottom: T.space.sm } },
+                `当前断点：${breakpoint}`),
+              h('div', { style: { ...T.font.node, marginBottom: T.space.xs } }, '交付基线'),
+              baseline.exists
+                ? (baseline.files.length > 0
+                    ? h('div', null, baseline.files.map((f) =>
+                      h('div', { key: f.name, style: { ...T.font.body, padding: `${T.space.xs}px 0`,
+                        borderBottom: `1px solid ${T.color.border}` } }, f.name)))
+                    : h('div', { style: amberStyle }, '交付基线目录为空（docs/baseline/）'))
+                : h('div', { style: amberStyle }, '交付基线未生成（docs/baseline/ 缺失）'),
+              h('div', { style: { ...T.font.caption, color: T.color.muted, marginTop: T.space.sm } },
+                `验收依据：任务报告 ${reportDone}/${tasks.length} 已生成（来自步骤 10，不挂执行会话按钮）`))
           }
           if (step === 14) {
             if (node?.fiveState === 'not-started') {

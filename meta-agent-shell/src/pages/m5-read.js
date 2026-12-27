@@ -93,6 +93,17 @@ async function readExecutionDetails(readers, projectPath) {
   else if (review.code !== 'not-generated') {
     out.missing.push({ code: review.code, field: 'docs/reviews/ddd-consistency-report.md', detail: review.message })
   }
+  // baseline（step 13 交付基线——10.6：not-generated 由 step 13 就地琥珀，不进顶部 missing）
+  out.baseline = { exists: false, files: [] }
+  const baselineListing = await listDir(ctx, projectPath, 'docs/baseline')
+  if (baselineListing.ok) {
+    out.baseline = {
+      exists: true,
+      files: (baselineListing.data.files ?? []).map((name) => ({ name })),
+    }
+  } else if (baselineListing.code !== 'not-generated') {
+    out.missing.push({ code: baselineListing.code, field: 'docs/baseline', detail: baselineListing.message })
+  }
   // tasks 目录
   const listing = await listDir(ctx, projectPath, 'docs/backlog/tasks')
   if (!listing.ok) {
