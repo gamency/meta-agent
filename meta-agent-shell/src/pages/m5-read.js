@@ -79,6 +79,8 @@ async function readExecutionDetails(readers, projectPath) {
     tasks: [],
     review: { exists: false, text: '' },
     epic: { exists: false, text: '' },
+    baseline: { exists: false, files: [] },
+    feedbackLog: { exists: false, text: '' },
     missing: [],
   }
   // epic（可选——存在则展示）
@@ -94,7 +96,6 @@ async function readExecutionDetails(readers, projectPath) {
     out.missing.push({ code: review.code, field: 'docs/reviews/ddd-consistency-report.md', detail: review.message })
   }
   // baseline（step 13 交付基线——10.6：not-generated 由 step 13 就地琥珀，不进顶部 missing）
-  out.baseline = { exists: false, files: [] }
   const baselineListing = await listDir(ctx, projectPath, 'docs/baseline')
   if (baselineListing.ok) {
     out.baseline = {
@@ -103,6 +104,12 @@ async function readExecutionDetails(readers, projectPath) {
     }
   } else if (baselineListing.code !== 'not-generated') {
     out.missing.push({ code: baselineListing.code, field: 'docs/baseline', detail: baselineListing.message })
+  }
+  // feedback-log（step 14 反馈回流——10.8：not-generated 不进顶部 missing，step 14 就地展示）
+  const feedbackLog = await readAsset(ctx, projectPath, 'docs/memory/feedback-log.md')
+  if (feedbackLog.ok) out.feedbackLog = { exists: true, text: feedbackLog.data.text }
+  else if (feedbackLog.code !== 'not-generated') {
+    out.missing.push({ code: feedbackLog.code, field: 'docs/memory/feedback-log.md', detail: feedbackLog.message })
   }
   // tasks 目录
   const listing = await listDir(ctx, projectPath, 'docs/backlog/tasks')

@@ -59,6 +59,9 @@ window.__ModuleLoader__.load({
       failed:         { color: T.color.red,     bg: T.color.redBg },
       not_started:    { color: T.color.muted,   bg: T.color.surfaceSecondary },
       not_applicable: { color: '#aaa',          bg: '#fafafa' },
+      // 10.8：对齐 m7-parse.js toFiveState 的连字符键（not-started/not-applicable）
+      'not-started':  { color: T.color.muted,   bg: T.color.surfaceSecondary },
+      'not-applicable': { color: '#aaa',        bg: '#fafafa' },
       environment:    { color: T.color.blue,    bg: T.color.primarySoft },
       passed:                  { color: T.color.success, bg: '#eaf7f0' },
       passed_with_reestimate:  { color: T.color.amber,   bg: T.color.amberBg },
@@ -1124,11 +1127,37 @@ window.__ModuleLoader__.load({
                     : h('div', { style: amberStyle }, '交付基线目录为空（docs/baseline/）'))
                 : h('div', { style: amberStyle }, '交付基线未生成（docs/baseline/ 缺失）'),
               h('div', { style: { ...T.font.caption, color: T.color.muted, marginTop: T.space.sm } },
-                `验收依据：任务报告 ${reportDone}/${tasks.length} 已生成（来自步骤 10，不挂执行会话按钮）`))
+                `验收依据：任务报告 ${reportDone}/${tasks.length} 已生成（步骤 10 产出摘要）`))
           }
           if (step === 14) {
             if (node?.fiveState === 'not-started') {
               return h('div', { style: { ...T.font.body, color: T.color.muted } }, '反馈回流未开始（state.md 标记 not-started）。')
+            }
+            // 10.8：feedback-log.md 回流事件摘要（有数据展示，无则证据路径）
+            const feedbackLog = details.execution?.feedbackLog
+            if (feedbackLog?.exists && feedbackLog.text) {
+              // 表格列（真实契约）：| 时间 | 事件 | 回流类型 | 处置 | 证据 |
+              // 只跳过表头行（含全部表头关键词）与分隔行；数据行含「阶段」等词不误杀
+              const headers = ['时间', '事件', '回流类型', '处置', '证据']
+              const events = []
+              for (const line of String(feedbackLog.text).split('\n')) {
+                const cells = line.split('|').map((c) => c.trim()).filter((c) => c && !/^[:\-]+$/.test(c))
+                if (cells.length < 2) continue
+                // 表头行：包含全部表头关键词 → 跳过
+                if (headers.every((h) => cells.some((c) => c.includes(h)))) continue
+                if (cells.length < 4) continue // 至少 事件/类型/处置
+                // cells: [时间, 事件, 回流类型, 处置, 证据]——取 事件/类型/处置
+                events.push({ event: cells[1], type: cells[2], action: cells[3] })
+                if (events.length >= 3) break
+              }
+              return h('div', null,
+                h('div', { style: { ...T.font.node, marginBottom: T.space.xs } }, '反馈回流记录'),
+                events.length
+                  ? events.map((e, i) => h('div', {
+                      key: i,
+                      style: { ...T.font.body, padding: `${T.space.xs}px 0`, borderBottom: `1px solid ${T.color.border}` },
+                    }, `${e.event} · ${e.type} · ${e.action}`))
+                  : h('div', { style: { ...T.font.body, color: T.color.muted } }, 'feedback-log.md 有内容但未解析出事件行。'))
             }
             return h('div', { style: { ...T.font.body, color: T.color.muted } },
               node?.evidence && node.evidence !== '—' ? `反馈回流证据：${node.evidence}` : '反馈回流记录未生成。')
