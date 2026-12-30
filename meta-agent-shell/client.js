@@ -72,6 +72,7 @@ window.__ModuleLoader__.load({
       const s = STATE_STYLE[state] ?? STATE_STYLE.not_started
       const pulse = state === 'pending' || state === 'in_progress'
       const hollow = state === 'not_started' || state === 'not_applicable'
+        || state === 'not-started' || state === 'not-applicable'
       return h('span', { style: {
         display: 'inline-block', width: size, height: size, borderRadius: '50%',
         background: hollow ? 'transparent' : s.color,
