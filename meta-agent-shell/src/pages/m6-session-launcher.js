@@ -28,6 +28,72 @@ export const FLOW_TIMEOUT_MS = 300_000 // F5：超时 300s 转失败态（不取
 // 120s 在 23:07 超时 → 未登记 → 列表空。300s 覆盖实证时长。
 export const POLL_INTERVAL_MS = 1_500 // 轮询间隔 1.5s（不刷屏、不过慢）
 
+// 13：bootstrap 后契约自检——单一解析源（M7），不重复实现解析逻辑
+import { parseState, parseScaffold, parseConfig } from '../shared/m7-parse.js'
+
+/**
+ * 13：bootstrap 后契约自检——state/scaffold/config 三件套任一不可解析 →
+ * 不登记，返回明确错误让主会话修复后重试（防契约漂移：state 重复步骤/缺表头、
+ * scaffold 缺段、config 非法 JSON/缺必填字段）。只用于轮询成功路径
+ * （state.md 已存在——超时路径不插，state.md 不存在是预期降级）。
+ * 口径（团队确认）：三者都强制存在 + 可解析；config 必填字段
+ * （schema/delivery/complexity）缺失 → field-missing 拒绝。
+ */
+async function runBootstrapSelfCheck(ctx, projectPath, readers, stateText) {
+  // 1) state.md（核心——进度数据源）
+  const stateParsed = parseState({ text: stateText, exists: true, context: {} })
+  if (!stateParsed.ok) {
+    return {
+      ok: false,
+      code: stateParsed.code ?? 'parse-failed',
+      message: `state.md 契约自检失败：${stateParsed.detail ?? stateParsed.code}；请主会话修复后重试`,
+    }
+  }
+  // 2) scaffold-manifest.md
+  const scaffoldEnv = await readers.readAsset(ctx, projectPath, 'docs/scaffold-manifest.md')
+  if (!scaffoldEnv.ok) {
+    const detail = scaffoldEnv.code === 'not-generated'
+      ? 'bootstrap 产物 scaffold-manifest.md 未生成（请等待 bootstrap 完成或让主会话重写后重试）'
+      : `scaffold-manifest.md 读取失败：${scaffoldEnv.message ?? scaffoldEnv.code}`
+    return { ok: false, code: scaffoldEnv.code ?? 'parse-failed', message: detail }
+  }
+  const scaffoldParsed = parseScaffold({ text: scaffoldEnv.data.text, exists: true, context: {} })
+  if (!scaffoldParsed.ok) {
+    return {
+      ok: false,
+      code: scaffoldParsed.code ?? 'parse-failed',
+      message: `scaffold-manifest.md 契约自检失败：${scaffoldParsed.detail ?? scaffoldParsed.code}；请主会话修复后重试`,
+    }
+  }
+  // 3) bootstrap-config.json
+  const configEnv = await readers.readAsset(ctx, projectPath, 'docs/bootstrap-config.json')
+  if (!configEnv.ok) {
+    const detail = configEnv.code === 'not-generated'
+      ? 'bootstrap 产物 bootstrap-config.json 未生成（请等待 bootstrap 完成或让主会话重写后重试）'
+      : `bootstrap-config.json 读取失败：${configEnv.message ?? configEnv.code}`
+    return { ok: false, code: configEnv.code ?? 'parse-failed', message: detail }
+  }
+  const configParsed = parseConfig({ text: configEnv.data.text, exists: true, context: {} })
+  if (!configParsed.ok) {
+    return {
+      ok: false,
+      code: configParsed.code ?? 'parse-failed',
+      message: `bootstrap-config.json 契约自检失败：${configParsed.detail ?? configParsed.code}；请主会话修复后重试`,
+    }
+  }
+  // 必填字段缺失（schema/delivery/complexity）→ 拒绝（团队口径）
+  const required = ['schema', 'delivery', 'complexity']
+  const missingRequired = (configParsed.missing ?? []).filter((m) => required.includes(m.field))
+  if (missingRequired.length > 0) {
+    return {
+      ok: false,
+      code: 'field-missing',
+      message: `bootstrap-config.json 缺少必填字段：${missingRequired.map((m) => m.field).join('、')}；请主会话修复后重试`,
+    }
+  }
+  return { ok: true }
+}
+
 /**
  * 新建项目流程编排（客户端轮询版）。
  * @param ctx Host ctx（生产传入——createSession/readAsset 需要真 ctx；
@@ -72,9 +138,10 @@ export async function createProjectFlow(ctx, input, readers, onState) {
   const timeoutMs = input.timeoutMs ?? FLOW_TIMEOUT_MS // 测试注入（生产 120s，F5）
   const pollMs = input.pollIntervalMs ?? POLL_INTERVAL_MS // 测试注入（生产 1.5s）
   const deadline = Date.now() + timeoutMs
+  let stateText = null // 13：轮询成功后的 state.md 原文（循环外可见——自检用）
   for (;;) {
     const stateEnv = await readers.readAsset(ctx, projectPath, 'docs/state.md')
-    if (stateEnv.ok) break
+    if (stateEnv.ok) { stateText = stateEnv.data.text; break }
     if (Date.now() > deadline) {
       // **超时 ≠ 失败**（用户反馈实证：agent 实际需 ~10 分钟，300s 窗口不够——
       // 但项目/会话已创建，不该不显示）。超时仍登记项目（state 标记待续），
@@ -106,6 +173,20 @@ export async function createProjectFlow(ctx, input, readers, onState) {
     await new Promise((r) => setTimeout(r, pollMs))
   }
   report('detecting', 'state.md 出现——检测 bootstrap 产出')
+
+  // 13：bootstrap 后契约自检（state/scaffold/config 三件套——任一失败不登记，
+  // 返回明确错误让主会话修复后 retryDetection 重试；防契约漂移第 7 例）
+  report('detecting', '契约自检中…')
+  const selfCheck = await runBootstrapSelfCheck(ctx, projectPath, readers, stateText)
+  if (!selfCheck.ok) {
+    report('failed', selfCheck.message)
+    return {
+      ok: false,
+      code: selfCheck.code,
+      message: selfCheck.message,
+      data: { sessionId }, // 供 retryDetection 重试（跳过 create，再次轮询 + 自检 + 登记）
+    }
+  }
 
   // 3. 登记（外壳侧——appendRegistry，不是 agent 写注册表；v2.4：记录主会话
   // sessionId——「打开会话」= 跳主会话，不新建）
