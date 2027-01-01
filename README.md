@@ -1,17 +1,5 @@
 # dsh-meta-agent-min
 
-最小可安装的 DSH 插件包：**侧栏入口 → 项目列表 → 新建表单 → Generate 创建会话和目录 → 项目概览**。
-
-基于本机安装版 DSH（0.2.3-alpha.4）源码核实过的真实契约实现，不是照文档推演：
-
-| 契约点 | 核实结果 | 出处 |
-|---|---|---|
-| `workspaceFiles.read` 返回 | `{ ok, value: { text, lines, eof, ... } }` 信封，需按 `lines/eof` 分页拼接 | dsh-api-workspace-files/src/index.ts:292 |
-| `workspaceFiles.list` 条目 | `{ name, type: 'file'\|'directory'\|'other' }`，无分页，cap 2000 | dsh-api-workspace-files/src/types.ts:97-127 |
-| 会话创建（client 侧） | `ctx.sessions.create({ cwd })` → `prompt(sid, text)` | 已安装 @local/meta-agent-shell 实测可用 |
-| host 侧创建会话 | `ctx.agents.create({ sessionId, meta: { cwd } })` + `agent.followup(createUserMessage(...))` + `whenIdle()` | dsh-agent/src/index.ts:455, runtime-types.ts:252 |
-| client 模块格式 | `window.__ModuleLoader__.load({ id, factory })` 包装，inject/apply 导出 | dsh-client-modules loader |
-| main 面板数据注入 | 注册选项 `inject: () => ({...})`（DIFF 机制），非 props | 已安装外壳插件实测 |
 
 ## 与原始设计文档的差异（按源码核实修正）
 
