@@ -1,16 +1,6 @@
 # dsh-meta-agent-min
 
 
-## 与原始设计文档的差异（按源码核实修正）
-
-1. **workspaceRoot 不是 `~/workspace`**：本机没有该目录。Generate 表单把会话 cwd 设为 workspace 根（`/mnt/ai-storage/dsh/state/superagent`），agent 在该根下建项目文件夹；列表/概览读会话 workspace 根下的相对路径。
-2. **`ctx.server.post` 不存在**：host 侧 RPC 走 TypertRemoteService + `@Remote`（wire 命名空间 `metaAgentMin`），Gateway 自动发现；client 侧经 `ctx.connection.rpc.call('/api', 'metaAgentMin/createProject', { args })` 调用。
-3. **state.md 是 markdown 表格**（阶段/状态/断点/证据），解析按表格行做，不是扁平 YAML key。
-4. **scaffold-manifest 是 `.md`**（markdown 表格），不是 `.json`——与 meta-agent 项目约定一致（D-015/017）。
-5. **client 模块须为 `__ModuleLoader__.load` 工厂包装**：普通 ESM exports 不被 loader 接受；`build.mjs` 把 tsc 的 CJS 产物合并成单文件工厂格式（本地 require 重写为 `__local`，react 等交给模块表 require）。
-6. **workspaceFiles.read 返回 `{ ok, value: { text, lines, eof } }` 信封**，需按 lines/eof 分页拼接；list 条目是 `{ name, type }`，type 为 `'directory'`。
-7. **main 是 root scope 无会话绑定**：会话 id 经注册选项 `inject: () => ({...})` 注入，取 `ctx.sessions.list.getSnapshot()` 的第一个活会话。
-
 ## 构建
 
 ```bash
